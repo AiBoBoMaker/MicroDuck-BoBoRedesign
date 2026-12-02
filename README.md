@@ -21,15 +21,15 @@
 
 **MicroDuck BoBoRedesign** 是 [MicroDuck](https://github.com/pollen-robotics/microduck) 的社区二次开发项目。MicroDuck 是 Pollen Robotics 开发的小型双足机器人，由强化学习策略驱动行走；官方外壳为注塑件，不适合直接 3D 打印复刻。本项目对结构件、电路板和固件进行再设计或适配，使其可以用 FDM/SLA 打印件和常见采购件完成复刻。
 
-本项目的外壳模型、HAT 驱动板、IMU 模块与固件版本来自 [kissqy/Microduck-kissqy](https://github.com/kissqy/Microduck-kissqy)（以下简称 kissqy 项目），并在其基础上继续修改。当前仓库的结构：
+本项目的外壳模型、HAT 驱动板、IMU 模块、Hub与固件版本来自 [kissqy/Microduck-kissqy](https://github.com/kissqy/Microduck-kissqy)（以下简称 kissqy 项目），并在其基础上继续修改。当前仓库的结构：
 
 - 提供 **XL330-M288-T**（原版 Dynamixel 舵机）和 **HD-1910-C001**（飞特舵机）两套外壳方案；
-- 提供 Radxa ZERO 3W 的 HAT 驱动板、舵机 Hub 电源优化板与 IMU 模块（IMU 挂在舵机总线上，含 imu_to_dxl 与 imu_to_feetech 适配）；
+- 提供 Orangepi zero 3w 的 HAT 驱动板、舵机 Hub 电源优化板与 IMU 模块（IMU 挂在舵机总线上，含 imu_to_dxl 与 imu_to_feetech 适配）；
 - 提供基于官方 0.15.1 与 kissqy 飞特方案的 BoBoMaker 系统固件、机器人中控、手机中控 APK 骨架和训练中控；
 - 提供 BoBo 云端语音对话（OTA/WebSocket）、表情驱动头部动作与 STT 关键词触发；
 - 提供采购清单（BOM）、舵机调试工具与主板资料（含 Orange Pi 资料）。
 
-> **当前状态：** HD-1910-C001 外壳已实际打印装配验证。当前发布的系统固件是 **BoBoMaker**，面向 **香橙派 Zero 3W**。固件版本仍是官方 0.15.1 · control.43 · API40；中控版本号是 R17 V167（1.0.167），板端安装包称为 R18。系统镜像在百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1KibKtXoM7l53kZnuFnLi4g?pwd=1z1g)」（提取码 `1z1g`）。中控包是 `03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip`，训练中控包是 `04-TrainCode/Microduck-Training-Studio.zip`（R1.5.27）。没有已保存的家庭 Wi-Fi 时，开机热点为 **Microduck** / **12345678**，页面 http://10.42.0.1:8088。
+> **当前状态：** HD-1910-C001 外壳已实际打印装配验证。当前发布的系统固件是 **BoBoMaker**，面向 **香橙派 Zero 3W**。固件版本仍是官方 0.15.1 · control.43 · API40；中控版本号是 R17 V167（1.0.167），板端安装包称为 R18。系统镜像在百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)」（提取码 `8arm`）。中控包是 `03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip`，训练中控包是 `04-TrainCode/Microduck-Training-Studio.zip`（R1.5.27）。没有已保存的家庭 Wi-Fi 时，开机热点为 **Microduck** / **12345678**，页面 http://10.42.0.1:8088。
 
 ## 项目目标
 
@@ -59,7 +59,7 @@ MicroDuck-BoBoRedesign/
 
 | 目录 | 放什么 | 建议先看 |
 |------|--------|----------|
-| `01-3DPrint` | 两套外壳 STL：`01-XL330-M288-T/`（原版舵机）、`02-HD-1910-C001/`（飞特舵机）；另有 `0位支架.stp` | `01-3DPrint/02-HD-1910-C001/README.md` |
+| `01-3DPrint` | 两套外壳 STL：`01-XL330-M288-T/`（原版舵机）、`02-HD-1910-C001/`（飞特舵机） | `01-3DPrint/02-HD-1910-C001/README.md` |
 | `02-PCB` | `01-IMU/`（IMU 板工程与固件）、`02-HAT/`（HAT 驱动板工程）、`03-HUB/`（舵机 Hub 电源优化板 v2） | `02-PCB/01-IMU/README.md`、`02-PCB/02-HAT/README.md`、`02-PCB/03-HUB/README.md` |
 | `03-DuckCode` | `microduck-hd1910/`：Rust 固件、Python 中控、`console-apk/` 手机中控 | `03-DuckCode/microduck-hd1910/README.md`、`firmware/R18-使用方法.md` |
 | `04-TrainCode` | `training-console/`：Python 训练中控（含竖叉 splits 等任务） | `04-TrainCode/training-console/README.md` |
@@ -117,7 +117,7 @@ MicroDuck-BoBoRedesign/
 
 **BoBoMaker 系统镜像与中控包：**
 
-- 系统镜像：百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1KibKtXoM7l53kZnuFnLi4g?pwd=1z1g)」，提取码 `1z1g`。用 balenaEtcher 或 Raspberry Pi Imager 直接写入这个 `.xz`。镜像按约 32GB 的卡制作，解压后约 29.1GB；32GB、64GB 或更大的卡都可以写，写入只占用前面约 29.1GB，多出来的空间不会自动扩成整张卡。
+- 系统镜像：百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)」，提取码 `8arm`。用 balenaEtcher 或 Raspberry Pi Imager 直接写入这个 `.xz`。镜像按约 32GB 的卡制作，解压后约 29.1GB；32GB、64GB 或更大的卡都可以写，写入只占用前面约 29.1GB，多出来的空间不会自动扩成整张卡。
 - 机器人中控：[`firmware/Microduck-BoBoMaker-Console.zip`](03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip)。解压后运行 `start.cmd` 或 `bash start.command`，页面 `http://127.0.0.1:8090`。
 - 训练中控：[`04-TrainCode/Microduck-Training-Studio.zip`](04-TrainCode/Microduck-Training-Studio.zip)。解压后运行 `start-training.cmd` 或 `bash start-training.command`，页面 `http://127.0.0.1:8092`。
 - 源码安装说明仍在 `firmware/R18-使用方法.md`、`firmware/R18-TF卡安装.md`。`pack-R18.bat` / `pack-R18.sh` 可本地打出 `Microduck-R18.zip`（大文件不入库）。
@@ -217,7 +217,7 @@ MicroDuck-BoBoRedesign/
 3. **打板与贴片** —— 用嘉立创 EDA 专业版打开 `02-PCB/01-IMU/`、`02-PCB/02-HAT/`、`02-PCB/03-HUB/` 下的 `.epro2` 工程下单。
 4. **烧录 IMU** —— 使用 `02-PCB/01-IMU/firmware/imu_to_feetech_ReVA_FT6_SYNC15_UART_IRQ_v1.bin` 烧录 IMU 固件。
 5. **装配** —— 装舵机、HAT、IMU、电池与外壳；用 `06-tools/02-feite/` 中的调试工具设置舵机 ID 与零点。
-6. **准备系统** —— 下载 BoBoMaker 镜像（百度网盘「Microduck-BoBoR18-20261202-v2.xz」，提取码 `1z1g`），写入 32GB、64GB 或更大的 TF 卡。镜像本身约 29.1GB，更大的卡只会用到前面这一段。没有家庭 Wi-Fi 时连接热点 Microduck / 12345678，打开 http://10.42.0.1:8088。
+6. **准备系统** —— 下载 BoBoMaker 镜像（百度网盘「Microduck-BoBoR18-20261202-v2.xz」，提取码 `8arm`），写入 32GB、64GB 或更大的 TF 卡。镜像本身约 29.1GB，更大的卡只会用到前面这一段。没有家庭 Wi-Fi 时连接热点 Microduck / 12345678，打开 http://10.42.0.1:8088。
 7. **调试运行** —— 解压并启动 `Microduck-BoBoMaker-Console.zip` 里的 `start.cmd`（或 `start.command`），填写 `用户名@机器人IP`，按 **HOME → 保持 → 行走**。页面是 `http://127.0.0.1:8090`。
 8. **训练（可选）** —— 解压并启动 `Microduck-Training-Studio.zip` 里的 `start-training.cmd`，页面是 `http://127.0.0.1:8092`。
 

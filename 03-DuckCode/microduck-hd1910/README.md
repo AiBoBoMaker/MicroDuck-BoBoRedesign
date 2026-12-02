@@ -15,13 +15,13 @@
 | 机器人固件与设备服务 | 官方 0.15.1 · control.43 · API40 | [firmware/](firmware/) |
 | 机器人中控 | R17 V167（1.0.167） | [firmware/console/](firmware/console/) |
 | 训练中控 | R1.5.27 | [04-TrainCode/training-console/](../../04-TrainCode/training-console/) |
-| 公开系统镜像 | BoBoMaker · 香橙派 Zero 3W | [百度网盘「Microduck-BoBoR18-20261202-v2.xz」](https://pan.baidu.com/s/1KibKtXoM7l53kZnuFnLi4g?pwd=1z1g) |
+| 公开系统镜像 | BoBoMaker · 香橙派 Zero 3W | [百度网盘「Microduck-BoBoR18-20261202-v2.xz」](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm) |
 
 当前系统镜像是 **BoBoMaker**，写入香橙派 Zero 3W 的 TF 卡后即可启动。镜像不含已保存的家庭 Wi-Fi；开机没有家庭网络时会打开配网热点。
 
 ## 下载与使用
 
-1. 下载 BoBoMaker 系统镜像。百度网盘分享「Microduck-BoBoR18-20261202-v2.xz」：[打开网盘](https://pan.baidu.com/s/1KibKtXoM7l53kZnuFnLi4g?pwd=1z1g)，提取码 `1z1g`。用 balenaEtcher 或 Raspberry Pi Imager 直接选择 `.xz` 写入 TF 卡，卡容量不小于 29.1GB。
+1. 下载 BoBoMaker 系统镜像。百度网盘分享「Microduck-BoBoR18-20261202-v2.xz」：[打开网盘](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)，提取码 `8arm`。用 balenaEtcher 或 Raspberry Pi Imager 直接选择 `.xz` 写入 TF 卡，卡容量不小于 29.1GB。
 2. 没有已保存的家庭 Wi-Fi 时，开机连接热点 `Microduck`（密码 `12345678`），打开 `http://10.42.0.1:8088` 填写家庭 Wi-Fi。
 3. [下载 BoBoMaker 中控](firmware/Microduck-BoBoMaker-Console.zip)，完整解压后运行 `start.cmd`；macOS/Linux 运行 `bash start.command`。页面地址为 `http://127.0.0.1:8090`。
 4. 填写自己的 `用户名@机器人IP` 和 SSH 登录信息，连接后核对本机标定，按 **HOME → 保持 → 行走** 使用。镜像已预装机器人服务；已有系统需要升级时，可在中控“系统维护”安装随包固件。
