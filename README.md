@@ -24,12 +24,12 @@
 本项目的外壳模型、HAT 驱动板、IMU 模块与固件版本来自 [kissqy/Microduck-kissqy](https://github.com/kissqy/Microduck-kissqy)（以下简称 kissqy 项目），并在其基础上继续修改。当前仓库的结构：
 
 - 提供 **XL330-M288-T**（原版 Dynamixel 舵机）和 **HD-1910-C001**（飞特舵机）两套外壳方案；
-- 提供 Radxa ZERO 3W 的 HAT 驱动板与 IMU 模块（IMU 挂在舵机总线上，含 imu_to_dxl 与 imu_to_feetech 适配）；
-- 提供基于官方 0.15.1 与 kissqy 飞特方案的机器人固件、机器人中控、手机中控 APK 骨架和训练中控；
+- 提供 Radxa ZERO 3W 的 HAT 驱动板、舵机 Hub 电源优化板与 IMU 模块（IMU 挂在舵机总线上，含 imu_to_dxl 与 imu_to_feetech 适配）；
+- 提供基于官方 0.15.1 与 kissqy 飞特方案的 BoBoMaker 系统固件、机器人中控、手机中控 APK 骨架和训练中控；
 - 提供 BoBo 云端语音对话（OTA/WebSocket）、表情驱动头部动作与 STT 关键词触发；
 - 提供采购清单（BOM）、舵机调试工具与主板资料（含 Orange Pi 资料）。
 
-> **当前状态：** HD-1910-C001 外壳已实际打印装配验证；主控支持 **Radxa ZERO 3W** 与 **Orange Pi Zero 2W**；固件与中控为 R17 V167（console 1.0.167）+ control.43，干净板可用 **R18** 安装包；BoBo 语音对话（R3/菜单键）、说话时头部表情幅度与关键词动作已接入中控；训练中控在 `04-TrainCode/training-console/`，含竖叉（splits）等任务。
+> **当前状态：** HD-1910-C001 外壳已实际打印装配验证。当前发布的系统固件是 **BoBoMaker**，面向 **香橙派 Zero 3W**。固件版本仍是官方 0.15.1 · control.43 · API40；中控版本号是 R17 V167（1.0.167），板端安装包称为 R18。系统镜像在百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1KibKtXoM7l53kZnuFnLi4g?pwd=1z1g)」（提取码 `1z1g`）。中控包是 `03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip`，训练中控包是 `04-TrainCode/Microduck-Training-Studio.zip`（R1.5.27）。没有已保存的家庭 Wi-Fi 时，开机热点为 **Microduck** / **12345678**，页面 http://10.42.0.1:8088。
 
 ## 项目目标
 
@@ -44,7 +44,7 @@
 ```
 MicroDuck-BoBoRedesign/
 ├── 01-3DPrint/       # 3D 打印外壳：XL330 与 HD-1910 两套舵机方案
-├── 02-PCB/           # 电路板：IMU 模块、HAT 驱动板（嘉立创 EDA 专业版工程）
+├── 02-PCB/           # 电路板：IMU 模块、HAT 驱动板、舵机 Hub 板（嘉立创 EDA 专业版工程）
 ├── 03-DuckCode/      # 鸭子固件与机器人中控（microduck-hd1910）
 ├── 04-TrainCode/     # 训练中控（training-console）
 ├── 05-BOM/           # 采购清单、Radxa ZERO 3W 主板资料、飞特舵机资料
@@ -60,10 +60,10 @@ MicroDuck-BoBoRedesign/
 | 目录 | 放什么 | 建议先看 |
 |------|--------|----------|
 | `01-3DPrint` | 两套外壳 STL：`01-XL330-M288-T/`（原版舵机）、`02-HD-1910-C001/`（飞特舵机）；另有 `0位支架.stp` | `01-3DPrint/02-HD-1910-C001/README.md` |
-| `02-PCB` | `01-IMU/`（IMU 板工程与固件）、`02-HAT/`（HAT 驱动板工程） | `02-PCB/01-IMU/README.md`、`02-PCB/02-HAT/README.md` |
+| `02-PCB` | `01-IMU/`（IMU 板工程与固件）、`02-HAT/`（HAT 驱动板工程）、`03-HUB/`（舵机 Hub 电源优化板 v2） | `02-PCB/01-IMU/README.md`、`02-PCB/02-HAT/README.md`、`02-PCB/03-HUB/README.md` |
 | `03-DuckCode` | `microduck-hd1910/`：Rust 固件、Python 中控、`console-apk/` 手机中控 | `03-DuckCode/microduck-hd1910/README.md`、`firmware/R18-使用方法.md` |
 | `04-TrainCode` | `training-console/`：Python 训练中控（含竖叉 splits 等任务） | `04-TrainCode/training-console/README.md` |
-| `05-BOM` | 采购清单、`01-主板资料整理/01-radxa` 与 `02-orangepi`、飞特舵机资料 | `05-BOM/MicroDuck购买清单.md` |
+| `05-BOM` | 采购清单、自行购买的工具清单、`01-主板资料整理/01-radxa` 与 `02-orangepi`、飞特舵机资料 | `05-BOM/MicroDuck购买清单.md`、`05-BOM/BoBoDuck 套件需要自行购买的工具清单.docx` |
 | `06-tools` | `02-feite/`：飞特调试工具、CH340 驱动、HD-1910 手册；`01-XL330-M288-T/` 为空 | `06-tools/02-feite/` |
 | `assets` | `logo.jpg`（文档抬头图）、`wechat.jpg` | — |
 
@@ -90,12 +90,13 @@ MicroDuck-BoBoRedesign/
   - `firmware/imu_to_feetech_ReVA_FT6_SYNC15_UART_IRQ_v1.bin`：可直接烧录的 IMU 固件；
   - `firmware/Microduck-Robotd-FT6-R17.tar.gz`：完整固件包。
 - **`02-HAT/`** —— Radxa ZERO 3W 的 HAT 扩展板（Rev.A 原理图 `Microduck-kissqy-HAT_REVA_SCH_2026-10-15.epro2`）。功能为舵机总线驱动（最多 15 路）、电源分配、IMU 接口，直接对接 ZERO 3W 的 40pin 排针。
+- **`03-HUB/`** —— 舵机 Hub 电源优化板 v2（工程 [`MicroDuck-Hub-v2-20261202.epro2`](02-PCB/03-HUB/MicroDuck-Hub-v2-20261202.epro2)，2026-12-02）。把 4 路舵机总线合并成一条再接到 HAT，并加大电容，避免舵机动作时电压下跌导致重启断电。说明见 [`03-HUB/README.md`](02-PCB/03-HUB/README.md)。
 
 > 注意：两个子目录的 README 中列出的工程文件名与实际文件名略有出入，请以目录中的实际文件为准。
 
 ### 03-DuckCode —— 固件与中控
 
-目前只有 **`microduck-hd1910/`** 一个子项目：基于 Microduck 官方 0.15.1 的飞特 HD1910 适配。参考硬件为 **Radxa ZERO 3W** 或 **Orange Pi Zero 2W** + 15 个 HD1910 舵机。
+目前只有 **`microduck-hd1910/`** 一个子项目：基于 Microduck 官方 0.15.1 的飞特 HD1910 适配。当前系统镜像面向 **香橙派 Zero 3W** + 15 个 HD1910 舵机。使用说明见 [`microduck-hd1910/README.md`](03-DuckCode/microduck-hd1910/README.md)。
 
 | 组成 | 内容 | 入口 |
 |------|------|------|
@@ -112,15 +113,16 @@ MicroDuck-BoBoRedesign/
 - 关键词表可在中控编辑，热更新到 `/var/lib/robot/bobo-keywords.json`（无需重启 `robotd`）。
 - Orange Pi 音频走 AIC3104 + duckmix；通话结束会恢复声卡，避免 LT/RT 叫声失效。
 - 通话起/挂断时的 `systemctl`、`amixer` 已移到阻塞线程池并设 10 秒上限，不再卡住 `/run/robotd.sock`：此前 duckmix 启停一慢，`padd` 就会 3 秒超时退出，表现为「按过 R3 后手柄按键全部失灵、再按也不能恢复」。
-- 喇叭输出**临时**改为 5%（DAC `PCM Playback Volume = 75/127`，约 −26 dB），通话开始前与挂断后都会应用；开机提示音与通话外的叫声仍由 `aic3104-init.sh` 设为满音量。恢复原音量改 `firmware/bobo/src/audio.rs` 的 `OPI_PLAYBACK_VOLUME`（改回 `"127,127"`）。
+- 喇叭输出**临时**改为 80%（DAC `PCM Playback Volume = 123/127`，约 −4 dB），通话开始前与挂断后都会应用；开机提示音与通话外的叫声仍由 `aic3104-init.sh` 设为满音量。恢复原音量改 `firmware/bobo/src/audio.rs` 的 `OPI_PLAYBACK_VOLUME`（改回 `"127,127"`）。
 
-**R18 干净板安装：**
+**BoBoMaker 系统镜像与中控包：**
 
-- 打包：`firmware/pack-R18.bat`（WSL）/ `pack-R18.sh` → 生成 `Microduck-R18.zip`（大文件不入库，需本地打包）。
-- 仅重编 `robotd`：`firmware/build-robotd-only.bat`。
-- 安装说明：`firmware/R18-使用方法.md`、`firmware/R18-TF卡安装.md`（含 Orange Pi UART0 / AHUB / Wi‑Fi 踩坑）。
+- 系统镜像：百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1KibKtXoM7l53kZnuFnLi4g?pwd=1z1g)」，提取码 `1z1g`。用 balenaEtcher 或 Raspberry Pi Imager 直接写入这个 `.xz`。镜像按约 32GB 的卡制作，解压后约 29.1GB；32GB、64GB 或更大的卡都可以写，写入只占用前面约 29.1GB，多出来的空间不会自动扩成整张卡。
+- 机器人中控：[`firmware/Microduck-BoBoMaker-Console.zip`](03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip)。解压后运行 `start.cmd` 或 `bash start.command`，页面 `http://127.0.0.1:8090`。
+- 训练中控：[`04-TrainCode/Microduck-Training-Studio.zip`](04-TrainCode/Microduck-Training-Studio.zip)。解压后运行 `start-training.cmd` 或 `bash start-training.command`，页面 `http://127.0.0.1:8092`。
+- 源码安装说明仍在 `firmware/R18-使用方法.md`、`firmware/R18-TF卡安装.md`。`pack-R18.bat` / `pack-R18.sh` 可本地打出 `Microduck-R18.zip`（大文件不入库）。
 
-> 版本说明：中控仍为 R17 V167（`CONSOLE_VERSION = '1.0.167'`）。R18 指干净板安装包与板端脚本，不等于中控大版本号升到 R18。
+> 版本说明：中控版本号仍是 R17 V167（`CONSOLE_VERSION = '1.0.167'`）。R18 是板端安装包的名字，不是把中控版本改成 R18。BoBoMaker 是当前发布的 Zero 3W 系统镜像。
 
 ### 04-TrainCode —— 训练中控
 
@@ -147,7 +149,8 @@ MicroDuck-BoBoRedesign/
 
 ### 05-BOM —— 采购清单与硬件资料
 
-- **`MicroDuck购买清单.md`** —— 逐项列出主板、舵机、TF 卡、驱动板、IMU、轴承、螺丝、摄像头、ToF、扬声器、手柄、电池、舵机线的型号、记录价格与购买链接；舵机分 XL330 与 HD1910 二选一。价格为文档内记录价（最近更新 2026-09-23），下单前请以商品页为准。
+- **`MicroDuck购买清单.md`** —— 逐项列出主板、舵机、TF 卡、驱动板、IMU、轴承、螺丝、摄像头、ToF、扬声器、手柄、电池、舵机线的型号、记录价格与购买链接；舵机分 XL330 与 HD1910 二选一。价格为清单内记录价，下单前请以商品页为准。
+- **`BoBoDuck 套件需要自行购买的工具清单.docx`** —— 套件不含、需要自行购买的工具（2026-12-02）：飞特舵机板、多批头螺丝刀、可调电源（SPS-C3010S）、TF 读卡器、电烙铁、热熔枪。表内有购买指数、参考价格、用途和购买链接。
 - **`01-主板资料整理/`** —— 按板子分子目录：`01-radxa/`（ZERO 3W 原理图、40pin、smb 包）、`02-orangepi/`（Orange Pi Zero 2W 相关资料）。
 - **`02-飞特舵机/`** —— HD-1910 舵机手册 `HD-1910..07.pdf`。
 
@@ -170,11 +173,11 @@ MicroDuck-BoBoRedesign/
         ┌──────────────────────┼───────────────────────┐
         ▼                      ▼                       ▼
  01-3DPrint 外壳         02-PCB 电路板            舵机 + Radxa ZERO 3W
- （按舵机二选一）       （IMU + HAT）                    │
+ （按舵机二选一）     （IMU + HAT + HUB）                │
         │                      │                        │
         └──────────装配────────┴────────────────────────┘
                                ▼
-                 03-DuckCode 固件（跑在 ZERO 3W / OPi Zero 2W 上）
+                 03-DuckCode 固件（当前镜像跑在香橙派 Zero 3W 上）
                  robotd + bobo 语音；控制 15 舵机 + IMU + 音频
                                │
               ┌────────────────┼────────────────┐
@@ -184,7 +187,7 @@ MicroDuck-BoBoRedesign/
 ```
 
 - 外壳与舵机型号强绑定：`01-XL330-M288-T` 配 XL330，`02-HD-1910-C001` 配 HD-1910-C001。
-- HAT 负责舵机总线与供电；IMU 挂在同一条总线上（imu_to_dxl / imu_to_feetech）。
+- HAT 负责舵机总线与供电；HUB 把 4 路舵机总线合成一条再接到 HAT，并用大电容稳住供电。IMU 挂在同一条总线上（imu_to_dxl / imu_to_feetech）。
 - 固件跑在板子上；中控通过 SSH 连机器人；BoBo 语音走云端，板端 `[bobo]` + `[audio]` 需开启。
 - 训练中控产出策略，部署到 `policies/` 后由 `robotd` 加载。
 - `06-tools` 用于舵机 ID/零点/限位与串口驱动，属装配标定阶段工具。
@@ -209,14 +212,14 @@ MicroDuck-BoBoRedesign/
 
 ### 制作顺序
 
-1. **买料** —— 按 `05-BOM/MicroDuck购买清单.md` 采购；先确定舵机路线（XL330 或 HD-1910）。
+1. **买料** —— 按 `05-BOM/MicroDuck购买清单.md` 采购零件；套件不含的螺丝刀、读卡器、电烙铁等工具见 `05-BOM/BoBoDuck 套件需要自行购买的工具清单.docx`。先确定舵机路线（XL330 或 HD-1910）。
 2. **打印外壳** —— HD-1910 方案用 `01-3DPrint/02-HD-1910-C001/stl模型/`；XL330 方案用 `01-3DPrint/01-XL330-M288-T/`。
-3. **打板与贴片** —— 用嘉立创 EDA 专业版打开 `02-PCB/01-IMU/`、`02-PCB/02-HAT/` 下的 `.epro2` 工程下单。
+3. **打板与贴片** —— 用嘉立创 EDA 专业版打开 `02-PCB/01-IMU/`、`02-PCB/02-HAT/`、`02-PCB/03-HUB/` 下的 `.epro2` 工程下单。
 4. **烧录 IMU** —— 使用 `02-PCB/01-IMU/firmware/imu_to_feetech_ReVA_FT6_SYNC15_UART_IRQ_v1.bin` 烧录 IMU 固件。
 5. **装配** —— 装舵机、HAT、IMU、电池与外壳；用 `06-tools/02-feite/` 中的调试工具设置舵机 ID 与零点。
-6. **准备系统与固件** —— 干净板用 R18（见 `firmware/R18-TF卡安装.md` / `R18-使用方法.md`）；已有系统可在中控升级或 `build-robotd-only` 热换 `robotd`。
-7. **调试运行** —— 启动 `firmware/console/start.cmd`（或 `start.command`），填写 `用户名@机器人IP`，按 **HOME → 保持 → 行走**；BoBo 需在 `robotd.toml` 打开 `[bobo]`/`[audio]`，用 R3 或网页 R3 接通。
-8. **训练（可选）** —— 启动 `04-TrainCode/training-console/start-training.cmd`，训练完成后部署策略（含竖叉等新任务）。
+6. **准备系统** —— 下载 BoBoMaker 镜像（百度网盘「Microduck-BoBoR18-20261202-v2.xz」，提取码 `1z1g`），写入 32GB、64GB 或更大的 TF 卡。镜像本身约 29.1GB，更大的卡只会用到前面这一段。没有家庭 Wi-Fi 时连接热点 Microduck / 12345678，打开 http://10.42.0.1:8088。
+7. **调试运行** —— 解压并启动 `Microduck-BoBoMaker-Console.zip` 里的 `start.cmd`（或 `start.command`），填写 `用户名@机器人IP`，按 **HOME → 保持 → 行走**。页面是 `http://127.0.0.1:8090`。
+8. **训练（可选）** —— 解压并启动 `Microduck-Training-Studio.zip` 里的 `start-training.cmd`，页面是 `http://127.0.0.1:8092`。
 
 > 每台机器人都需要核对自己的关节零位、方向、限位与 IMU，不能直接套用他人的标定结果。
 
@@ -224,15 +227,17 @@ MicroDuck-BoBoRedesign/
 
 | 项目 | 当前版本 / 型号 | 位置 |
 |------|------------------|------|
+| 系统镜像 | BoBoMaker · 香橙派 Zero 3W | 百度网盘「Microduck-BoBoR18-20261202-v2.xz」 |
 | 机器人固件 | 官方 0.15.1 · control.43 · API40 · BoBo 语音 | `03-DuckCode/microduck-hd1910/firmware/` |
-| 干净板安装 | R18（`pack-R18` / `install-R18.sh`） | `firmware/R18-使用方法.md` |
-| 机器人中控 | R17 V167（1.0.167）+ BoBo 面板 | `firmware/console/` |
+| 板端安装包 | R18（`pack-R18` / `install-R18.sh`） | `firmware/R18-使用方法.md` |
+| 机器人中控 | R17 V167（1.0.167）· BoBoMaker 中控包 | `firmware/Microduck-BoBoMaker-Console.zip` |
 | 手机中控 | Flutter `console-apk` | `03-DuckCode/microduck-hd1910/console-apk/` |
-| 训练中控 | R1.5.27 + splits 等任务 | `04-TrainCode/training-console/` |
+| 训练中控 | R1.5.27 | `04-TrainCode/Microduck-Training-Studio.zip` |
 | HAT 驱动板 | Rev.A（2026-10-15） | `02-PCB/02-HAT/` |
+| 舵机 Hub 板 | v2（2026-12-02） | `02-PCB/03-HUB/` |
 | IMU 模块 | imu_to_dxl（2026-10-15） | `02-PCB/01-IMU/` |
 | 外壳 | XL330 版 / HD-1910 版 | `01-3DPrint/` |
-| 主控 | Radxa ZERO 3W 或 Orange Pi Zero 2W | `05-BOM/` |
+| 当前主控 | 香橙派 Zero 3W（系统镜像） | `05-BOM/` |
 
 ## 致谢
 
