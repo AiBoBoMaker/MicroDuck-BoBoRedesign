@@ -117,7 +117,7 @@ MicroDuck-BoBoRedesign/
 
 **BoBoMaker 系统镜像与中控包：**
 
-- 系统镜像：百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)」，提取码 `8arm`。用 balenaEtcher 或 Raspberry Pi Imager 直接写入这个 `.xz`。镜像按约 32GB 的卡制作，解压后约 29.1GB；32GB、64GB 或更大的卡都可以写，写入只占用前面约 29.1GB，多出来的空间不会自动扩成整张卡。
+- 系统镜像：百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)」，提取码 `8arm`。下载后解压，用 Win32 Disk Imager 直接选择 `img` 写入 TF 卡，卡容量不小于 29.1GB。镜像按约 32GB 的卡制作；64GB 或更大的卡也可以写，写入只占用前面约 29.1GB，多出来的空间不会自动扩成整张卡。
 - 机器人中控：[`firmware/Microduck-BoBoMaker-Console.zip`](03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip)。解压后运行 `start.cmd` 或 `bash start.command`，页面 `http://127.0.0.1:8090`。
 - 训练中控：[`04-TrainCode/Microduck-Training-Studio.zip`](04-TrainCode/Microduck-Training-Studio.zip)。解压后运行 `start-training.cmd` 或 `bash start-training.command`，页面 `http://127.0.0.1:8092`。
 - 源码安装说明仍在 `firmware/R18-使用方法.md`、`firmware/R18-TF卡安装.md`。`pack-R18.bat` / `pack-R18.sh` 可本地打出 `Microduck-R18.zip`（大文件不入库）。
@@ -217,7 +217,7 @@ MicroDuck-BoBoRedesign/
 3. **打板与贴片** —— 用嘉立创 EDA 专业版打开 `02-PCB/01-IMU/`、`02-PCB/02-HAT/`、`02-PCB/03-HUB/` 下的 `.epro2` 工程下单。
 4. **烧录 IMU** —— 使用 `02-PCB/01-IMU/firmware/imu_to_feetech_ReVA_FT6_SYNC15_UART_IRQ_v1.bin` 烧录 IMU 固件。
 5. **装配** —— 装舵机、HAT、IMU、电池与外壳；用 `06-tools/02-feite/` 中的调试工具设置舵机 ID 与零点。
-6. **准备系统** —— 下载 BoBoMaker 镜像（百度网盘「Microduck-BoBoR18-20261202-v2.xz」，提取码 `8arm`），写入 32GB、64GB 或更大的 TF 卡。镜像本身约 29.1GB，更大的卡只会用到前面这一段。没有家庭 Wi-Fi 时连接热点 Microduck / 12345678，打开 http://10.42.0.1:8088。
+6. **准备系统** —— 下载 BoBoMaker 镜像（百度网盘「Microduck-BoBoR18-20261202-v2.xz」，提取码 `8arm`）。下载后解压，用 Win32 Disk Imager 直接选择 `img` 写入 TF 卡，卡容量不小于 29.1GB。更大的卡只会用到前面约 29.1GB。没有家庭 Wi-Fi 时连接热点 Microduck / 12345678，打开 http://10.42.0.1:8088。
 7. **调试运行** —— 解压并启动 `Microduck-BoBoMaker-Console.zip` 里的 `start.cmd`（或 `start.command`），填写 `用户名@机器人IP`，按 **HOME → 保持 → 行走**。页面是 `http://127.0.0.1:8090`。
 8. **训练（可选）** —— 解压并启动 `Microduck-Training-Studio.zip` 里的 `start-training.cmd`，页面是 `http://127.0.0.1:8092`。
 

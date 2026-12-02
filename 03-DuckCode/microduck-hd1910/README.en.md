@@ -23,7 +23,7 @@ The current system image is **BoBoMaker**. Flash it to a microSD card and boot i
 
 ## Download and use
 
-1. Download the BoBoMaker system image. Baidu Pan share “Microduck-BoBoR18-20261202-v2.xz”: [open the share](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm), extraction code `8arm`. Flash the `.xz` directly with balenaEtcher or Raspberry Pi Imager. The card must be at least 29.1 GB.
+1. Download the BoBoMaker system image. Baidu Pan share “Microduck-BoBoR18-20261202-v2.xz”: [open the share](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm), extraction code `8arm`. After downloading, decompress it and use Win32 Disk Imager to write the `img` to a TF card of at least 29.1 GB.
 2. With no saved home Wi-Fi, join `Microduck` (password `12345678`) and open `http://10.42.0.1:8088` to enter the home network.
 3. [Download the BoBoMaker console](firmware/Microduck-BoBoMaker-Console.zip), extract it, and run `start.cmd`; on macOS / Linux run `bash start.command`. The local page is `http://127.0.0.1:8090`.
 4. Enter your own `username@robot-IP` and SSH details. Check your robot's calibration, then follow **HOME → hold → walk**. The image preinstalls robot services; upgrade an existing system using “系统维护 → 随包固件” (System Maintenance → Bundled Firmware).

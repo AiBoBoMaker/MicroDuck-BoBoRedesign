@@ -113,7 +113,7 @@ Key files:
 
 **BoBoMaker image and console packages:**
 
-- System image: Baidu Pan “[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)”, extraction code `8arm`. Flash this `.xz` with balenaEtcher or Raspberry Pi Imager. The image was made from an approximately 32 GB card and expands to about 29.1 GB. A 32 GB, 64 GB, or larger card can be used; writing occupies only the first 29.1 GB, and the extra space is not expanded to fill the card.
+- System image: Baidu Pan “[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)”, extraction code `8arm`. After downloading, decompress it and use Win32 Disk Imager to write the `img` to a TF card of at least 29.1 GB. The image was made from an approximately 32 GB card. A 64 GB or larger card can be used; writing occupies only the first 29.1 GB, and the extra space is not expanded to fill the card.
 - Robot console: [`firmware/Microduck-BoBoMaker-Console.zip`](03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip). Extract it and run `start.cmd` or `bash start.command`. The page is `http://127.0.0.1:8090`.
 - Training console: [`04-TrainCode/Microduck-Training-Studio.zip`](04-TrainCode/Microduck-Training-Studio.zip). Extract it and run `start-training.cmd` or `bash start-training.command`. The page is `http://127.0.0.1:8092`.
 - Source install notes remain in `firmware/R18-使用方法.md` and `firmware/R18-TF卡安装.md`.
@@ -213,7 +213,7 @@ Holds the standalone Python training console `training-console/` (Microduck Trai
 3. **Fabricate PCBs** — open the `.epro2` projects under `02-PCB/01-IMU/`, `02-PCB/02-HAT/`, and `02-PCB/03-HUB/` with LCEDA Pro and order.
 4. **Flash the IMU** — flash the IMU firmware from `02-PCB/01-IMU/firmware/imu_to_feetech_ReVA_FT6_SYNC15_UART_IRQ_v1.bin`.
 5. **Assemble** — mount servos, HAT, IMU, battery, and shell; set servo IDs and zero positions with the tool in `06-tools/02-feite/`.
-6. **Prepare the system** — download the BoBoMaker image (Baidu Pan “Microduck-BoBoR18-20261202-v2.xz”, code `8arm`) and flash a 32 GB, 64 GB, or larger card. The image itself is about 29.1 GB, so a larger card only uses that first portion. With no home Wi-Fi, join Microduck / 12345678 and open http://10.42.0.1:8088.
+6. **Prepare the system** — download the BoBoMaker image (Baidu Pan “Microduck-BoBoR18-20261202-v2.xz”, code `8arm`). After downloading, decompress it and use Win32 Disk Imager to write the `img` to a TF card of at least 29.1 GB. A larger card only uses that first 29.1 GB. With no home Wi-Fi, join Microduck / 12345678 and open http://10.42.0.1:8088.
 7. **Run** — extract `Microduck-BoBoMaker-Console.zip` and start `start.cmd` (or `start.command`). Enter `user@robot-ip`, then **HOME → hold → walk**. The page is `http://127.0.0.1:8090`.
 8. **Train (optional)** — extract `Microduck-Training-Studio.zip` and start `start-training.cmd`. The page is `http://127.0.0.1:8092`.
 
