@@ -12,6 +12,8 @@
 # Orange Pi Zero 2W: free UART0 (pins 8/10) from serial console, apb2-300m
 # for Feetech 1 Mbps, aic3104-h616 audio + mixer. Do not load
 # sun50i-h616-disable-uart0.
+# Orange Pi Zero 3W (A733): free UART0, sunxi_dump CCU 160 MHz + uart0-160m
+# overlay. Do not load apb2-300m (that is H616).
 #
 # Also installs ONNX Runtime 1.28.0 so policies can load (vendor tarball or
 # GitHub download). Service units are installed and enabled.
@@ -77,17 +79,42 @@ list_nodes() {
     fi
 }
 
+detect_board_default() {
+    # 1 radxa, 2 OPi Zero 2W, 3 OPi Zero 3W A733, 4 generic
+    c=""
+    if [ -f /proc/device-tree/compatible ]; then
+        c=$(tr '\0' ' ' < /proc/device-tree/compatible)
+    fi
+    case "$c" in
+        *sun60iw2*|*orangepi-zero3w*|*orangepi-4-pro*) echo 3 ;;
+        *sun50i-h618*|*sun50i-h616*|*orangepi-zero2w*) echo 2 ;;
+        *radxa,zero*) echo 1 ;;
+        *) echo 1 ;;
+    esac
+}
+
 choose_board() {
+    def=$(detect_board_default)
     echo
-    echo "选择这块板子。回车等于 1。"
+    echo "选择这块板子。回车等于 $def（按这台机的 compatible 猜的）。"
     echo "  1) Radxa ZERO 3W + Armbian（舵机 /dev/ttyS2，会改设备树）"
-    echo "  2) Orange Pi Zero 2W（舵机 /dev/ttyS0＝排针 8/10，会改 UART/音频设备树）"
-    echo "  3) 通用 Ubuntu（不改设备树，串口和 IMU 由你填）"
-    prompt "编号" "1"
+    echo "  2) Orange Pi Zero 2W（H618，舵机 /dev/ttyS0＝排针 8/10，apb2-300m）"
+    echo "  3) Orange Pi Zero 3W（A733，舵机 /dev/ttyS0，固化 1 Mbps）"
+    echo "  4) 通用 Ubuntu（不改设备树，串口和 IMU 由你填）"
+    prompt "编号" "$def"
     case "$REPLY" in
         2) BOARD=orangepi ;;
-        3) BOARD=ubuntu ;;
-        *) BOARD=radxa ;;
+        3) BOARD=orangepi3w ;;
+        4) BOARD=ubuntu ;;
+        1) BOARD=radxa ;;
+        *)
+            case "$def" in
+                2) BOARD=orangepi ;;
+                3) BOARD=orangepi3w ;;
+                4) BOARD=ubuntu ;;
+                *) BOARD=radxa ;;
+            esac
+            ;;
     esac
 }
 
@@ -97,9 +124,13 @@ choose_port() {
     list_nodes "/dev/ttyUSB* /dev/ttyACM* /dev/ttyAMA* /dev/ttyS*"
     if [ "$BOARD" = radxa ]; then
         prompt "舵机串口" "/dev/ttyS2"
-    elif [ "$BOARD" = orangepi ]; then
-        echo "Orange Pi Zero 2W：排针 8（TX）/10（RX）是 UART0 → /dev/ttyS0。"
-        echo "不要选 ttyS5；也不要加载 sun50i-h616-disable-uart0。"
+    elif [ "$BOARD" = orangepi ] || [ "$BOARD" = orangepi3w ]; then
+        echo "Orange Pi：排针 8（TX）/10（RX）是 UART0 → /dev/ttyS0。"
+        if [ "$BOARD" = orangepi ]; then
+            echo "Zero 2W：不要选 ttyS5；也不要加载 sun50i-h616-disable-uart0。"
+        else
+            echo "Zero 3W：不要用 /dev/ttyS1（蓝牙）；不要装 apb2-300m。"
+        fi
         prompt "舵机串口" "/dev/ttyS0"
     else
         prompt "舵机串口" "/dev/ttyUSB0"
@@ -112,7 +143,7 @@ choose_imu() {
     echo "机身 IMU："
     echo "  1) 和舵机共用上面这条串口（imu_to_dxl）"
     echo "  2) 单独的 I2C（LSM6DSV16X，常见地址 0x6a / 0x6b）"
-    if [ "$BOARD" = orangepi ] || [ "$BOARD" = radxa ]; then
+    if [ "$BOARD" = orangepi ] || [ "$BOARD" = orangepi3w ] || [ "$BOARD" = radxa ]; then
         prompt "编号" "2"
     else
         prompt "编号" "1"
@@ -121,7 +152,7 @@ choose_imu() {
         IMU=i2c
         echo "I2C 总线："
         list_nodes "/dev/i2c-*"
-        if [ "$BOARD" = radxa ] || [ "$BOARD" = orangepi ]; then
+        if [ "$BOARD" = radxa ] || [ "$BOARD" = orangepi ] || [ "$BOARD" = orangepi3w ]; then
             prompt "I2C 设备" "/dev/i2c-3"
         else
             prompt "I2C 设备" "/dev/i2c-1"
@@ -195,6 +226,20 @@ new, n = re.subn(r'(?m)^port = ".*"$', 'port = "%s"' % port, text, count=1)
 if n != 1:
     sys.exit("robotd.toml 里没有 port = 这一行")
 text = new
+# R18 commissioning/motion 都要 Feetech；deploy/robotd.toml 默认仍是 Dynamixel。
+if re.search(r'(?m)^protocol\s*=', text):
+    text, n = re.subn(r'(?m)^protocol\s*=\s*".*"$', 'protocol = "feetech"', text, count=1)
+    if n != 1:
+        sys.exit("robotd.toml 里 protocol 行改不了")
+else:
+    text, n = re.subn(r'(?m)^(port = ".*"\n)', r'\1protocol = "feetech"\n', text, count=1)
+    if n != 1:
+        sys.exit("robotd.toml 里插不进 protocol")
+cal = 'feetech_calibration = "/etc/robot/feetech-ft5/hd1910-calibration.toml"'
+if not re.search(r'(?m)^feetech_calibration\s*=', text):
+    text, n = re.subn(r'(?m)^(protocol = "feetech"\n)', r'\1%s\n' % cal, text, count=1)
+    if n != 1:
+        sys.exit("robotd.toml 里插不进 feetech_calibration")
 if imu == "i2c":
     pairs = [
         ('# imu = "dxl"', 'imu = "i2c"'),
@@ -211,14 +256,52 @@ PY
     chmod 644 "$CONFIG"
 }
 
-free_motor_port() {
-    tty=$(basename "$BUS_PORT")
+# serial-getty@ttyS0 is enabled on the Orange Pi image even after console=ttyS0
+# is removed from the kernel command line. list-unit-files does not see that
+# instance reliably, so the old guard skipped the mask and a reboot brought
+# the login back onto the servo bus.
+release_servo_tty() {
+    tty=$1
     unit="serial-getty@${tty}.service"
-    if systemctl list-unit-files "$unit" >/dev/null 2>&1; then
-        say "屏蔽 $unit，避免登录进程把舵机回包读走"
-        systemctl disable --now "$unit" >/dev/null 2>&1 || true
-        systemctl mask "$unit" >/dev/null 2>&1 || warn "没能屏蔽 $unit"
+    say "停掉并屏蔽 $unit，$tty 只留给舵机"
+    systemctl disable --now "$unit" >/dev/null 2>&1 || true
+    if ! systemctl mask "$unit" >/dev/null 2>&1; then
+        ln -sfn /dev/null "/etc/systemd/system/$unit"
+        warn "systemctl mask $unit 失败，已直接链到 /dev/null"
     fi
+    for wants in \
+        /etc/systemd/system/getty.target.wants \
+        /lib/systemd/system/getty.target.wants \
+        /usr/lib/systemd/system/getty.target.wants
+    do
+        rm -f "$wants/$unit"
+    done
+    if [ "$tty" = ttyS0 ]; then
+        cat > /etc/systemd/system/microduck-free-ttys0.service <<'EOF'
+[Unit]
+Description=Keep /dev/ttyS0 for the Feetech bus
+DefaultDependencies=no
+Before=getty.target serial-getty@ttyS0.service
+After=systemd-remount-fs.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/ln -sfn /dev/null /etc/systemd/system/serial-getty@ttyS0.service
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
+EOF
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        systemctl enable microduck-free-ttys0.service >/dev/null 2>&1 \
+            || warn "没能 enable microduck-free-ttys0"
+    fi
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl stop "$unit" >/dev/null 2>&1 || true
+}
+
+free_motor_port() {
+    release_servo_tty "$(basename "$BUS_PORT")"
     if [ -f /boot/armbianEnv.txt ] && grep -Eq '^console=(both|serial)$' /boot/armbianEnv.txt; then
         say "内核控制台改到显示器，不再占用舵机串口"
         sed -i 's/^console=both$/console=display/' /boot/armbianEnv.txt
@@ -335,7 +418,49 @@ orangepi_user_overlay_word() {
     NEED_REBOOT=1
 }
 
+orangepi_official_overlay() {
+    env=/boot/orangepiEnv.txt
+    word=$1
+    if [ ! -f "$env" ]; then
+        warn "没有 $env，跳过 overlays=$word"
+        return 0
+    fi
+    if ! grep -Eq '^overlays=' "$env"; then
+        echo "overlays=$word" >> "$env"
+    elif ! grep -E '^overlays=' "$env" | grep -qw "$word"; then
+        sed -i "s/^overlays=\(.*\)\$/overlays=\1 $word/" "$env"
+    fi
+    NEED_REBOOT=1
+}
+
+orangepi_quiet_uboot_autoboot() {
+    # U-Boot still listens on UART0 (pins 8/10). Feetech status packets look like
+    # "any key" and abort autoboot — kernel console=display never runs.
+    env=/boot/orangepiEnv.txt
+    if [ -f "$env" ]; then
+        if grep -Eq '^bootdelay=' "$env"; then
+            sed -i 's/^bootdelay=.*/bootdelay=0/' "$env"
+        else
+            echo 'bootdelay=0' >> "$env"
+        fi
+        NEED_REBOOT=1
+        say "orangepiEnv：bootdelay=0，避免舵机回包打断 U-Boot"
+    fi
+    if [ -f /boot/boot.cmd ] && ! grep -q 'setenv bootdelay 0' /boot/boot.cmd; then
+        [ -f /boot/boot.cmd.bak-r18 ] || cp /boot/boot.cmd /boot/boot.cmd.bak-r18
+        say "boot.cmd 开头强制 bootdelay=0"
+        tmp=$(mktemp)
+        printf '%s\n' 'setenv bootdelay 0' | cat - /boot/boot.cmd > "$tmp"
+        mv "$tmp" /boot/boot.cmd
+        if command -v mkimage >/dev/null 2>&1; then
+            mkimage -C none -A arm64 -T script -d /boot/boot.cmd /boot/boot.scr >/dev/null \
+                || warn "mkimage 写 boot.scr 失败"
+        fi
+    fi
+}
+
 orangepi_strip_uart0_console() {
+    orangepi_quiet_uboot_autoboot
     if [ ! -f /boot/boot.cmd ]; then
         warn "没有 /boot/boot.cmd，无法从内核参数里去掉 ttyS0"
         return 0
@@ -430,30 +555,97 @@ orangepi_overlays() {
     install_aic3104_mixer
 }
 
+orangepi_a733_uart1m() {
+    release_servo_tty ttyS0
+    install_aic3104_mixer
+    env=/boot/orangepiEnv.txt
+    if [ -f "$env" ]; then
+        # Header I2C is TWI0. Do not enable i2c1: pins 38/40 are the I2S data pair.
+        orangepi_official_overlay i2c0
+        orangepi_compile_user_overlay \
+            "$DEPLOY/overlays/orangepi-a733-aic3104.dts" aic3104
+    fi
+    if [ ! -f "$env" ]; then
+        warn "没有 $env，跳过 Zero 3W UART 设置"
+        return 0
+    fi
+    if ! yes_no "写入 Orange Pi Zero 3W UART（去控制台、开机固化 1 Mbps）" y; then
+        say "跳过 UART 时钟"
+        return 0
+    fi
+    orangepi_strip_uart0_console
+    if grep -E '^(overlays|user_overlays)=' "$env" | grep -qw 'apb2-300m'; then
+        say "从 user_overlays 去掉 apb2-300m（那是 H618 的，A733 无效）"
+        sed -i 's/ *apb2-300m//g' "$env"
+        NEED_REBOOT=1
+    fi
+    if ! command -v setserial >/dev/null 2>&1; then
+        say "安装 setserial（uart-ng 必须靠 baud_base=10000000 才能分出 1 Mbps）"
+        apt-get update -qq || true
+        apt-get install -y -qq setserial || warn "没能安装 setserial"
+    fi
+    orangepi_compile_user_overlay \
+        "$DEPLOY/overlays/orangepi-a733-uart0-160m.dts" uart0-160m
+    src="$DEPLOY/orangepi-a733-apb-uart-160m.sh"
+    unit="$DEPLOY/orangepi-a733-apb-uart-160m.service"
+    if [ ! -f "$src" ] || [ ! -f "$unit" ]; then
+        warn "本地没有 A733 UART 160 MHz 脚本，跳过开机写 CCU"
+        return 0
+    fi
+    say "安装开机写 CCU apb-uart=160 MHz（sunxi_dump + 重绑 uart-ng + setserial）"
+    install -m 755 "$src" /usr/local/sbin/orangepi-a733-apb-uart-160m.sh
+    install -m 644 "$unit" /etc/systemd/system/orangepi-a733-apb-uart-160m.service
+    mkdir -p /etc/systemd/system/robotd.service.d
+    cat > /etc/systemd/system/robotd.service.d/20-a733-uart1m.conf <<'EOF'
+[Unit]
+After=orangepi-a733-apb-uart-160m.service
+Wants=orangepi-a733-apb-uart-160m.service
+
+[Service]
+# 单元文件里 ProtectKernelTunables=yes 会把 /sys 做成只读，CCU 写不进去。
+ProtectKernelTunables=no
+# serialport 设波特率可能把 baud_base 改回 1.5M；开机先 setserial，与手动修复同一顺序。
+ExecStartPre=-/bin/sh -c 'command -v setserial >/dev/null && [ -c /dev/ttyS0 ] && setserial /dev/ttyS0 baud_base 10000000'
+EOF
+    systemctl daemon-reload || true
+    systemctl enable orangepi-a733-apb-uart-160m.service >/dev/null 2>&1 || \
+        warn "没能 enable orangepi-a733-apb-uart-160m"
+    if /usr/local/sbin/orangepi-a733-apb-uart-160m.sh; then
+        say "当前会话已把 apb-uart 写到 160 MHz 并重绑 UART0"
+    else
+        warn "当场写 CCU 失败，重启后由服务再试"
+    fi
+}
+
 install_binaries() {
     src=""
     for dir in \
         "$ROOT/target/aarch64-unknown-linux-gnu/release" \
         "$ROOT/target/release"
     do
-        if [ -x "$dir/robotd" ]; then
+        # -f 不是 -x：zip 解压在 /tmp 时分区常是 noexec，robotd 在但 -x 为假，会跳过拷贝。
+        if [ -f "$dir/robotd" ]; then
             src=$dir
             break
         fi
     done
     mkdir -p "$BIN_DST"
     if [ -z "$src" ]; then
-        warn "这份目录里没有编好的 aarch64 程序（robotd）。服务文件会装上，但开机拉不起来。"
-        warn "在电脑上编好后，把程序放到 $BIN_DST ，或放到上面的 target 目录再跑一次本脚本。"
-        return 0
+        echo "这份目录里没有 robotd（应在 $ROOT/target/aarch64-unknown-linux-gnu/release/）。" >&2
+        echo "服务文件装上也会 203/EXEC。请确认 zip 解压完整后再跑本脚本。" >&2
+        exit 1
     fi
     say "从 $src 安装程序到 $BIN_DST"
-    for name in robotd configd btd mediad padd tofd updaterd robotctl sounds pet-detect pet-features; do
+    for name in robotd configd btd mediad padd netpadd tofd updaterd robotctl sounds pet-detect pet-features; do
         if [ -f "$src/$name" ]; then
             install -m 755 "$src/$name" "$BIN_DST/$name"
             BINS_INSTALLED=1
         fi
     done
+    if [ ! -f "$BIN_DST/robotd" ]; then
+        echo "没能把 robotd 装到 $BIN_DST" >&2
+        exit 1
+    fi
 }
 
 install_cli_path() {
@@ -477,6 +669,7 @@ install_sysusers() {
         "btd/systemd/sysusers.d/btd.conf" \
         "mediad/systemd/sysusers.d/mediad.conf" \
         "padd/systemd/sysusers.d/padd.conf" \
+        "netpadd/systemd/sysusers.d/netpadd.conf" \
         "tof/systemd/sysusers.d/tofd.conf"
     do
         src="$ROOT/$conf"
@@ -492,6 +685,43 @@ install_sysusers() {
     else
         warn "没有 systemd-sysusers；padd/btd 等用户可能缺失"
     fi
+}
+
+remove_r17_startup_gates() {
+    # Console R17 wrapped padd / gamesir-xboxd in startup_gate.py --timeout 60
+    # with RestartPreventExitStatus=78. If robotd's four-step check missed that
+    # window, padd stayed failed forever (手柄开机连不上的主因之一).
+    # R18 padd.service already retries the socket with Restart=always.
+    removed=0
+    for dropin in \
+        /etc/systemd/system/padd.service.d/zzzz-r17-0151.conf \
+        /etc/systemd/system/gamesir-xboxd.service.d/zzzz-r17-ready.conf
+    do
+        if [ -e "$dropin" ]; then
+            rm -f "$dropin"
+            say "删除 R17 启动门控 $dropin"
+            removed=1
+        fi
+    done
+    for dir in \
+        /etc/systemd/system/padd.service.d \
+        /etc/systemd/system/gamesir-xboxd.service.d
+    do
+        if [ -d "$dir" ] && [ -z "$(ls -A "$dir" 2>/dev/null || true)" ]; then
+            rmdir "$dir" 2>/dev/null || true
+        fi
+    done
+    if [ "$removed" != 1 ]; then
+        return 0
+    fi
+    systemctl daemon-reload || true
+    for unit in padd.service gamesir-xboxd.service; do
+        systemctl reset-failed "$unit" 2>/dev/null || true
+        if systemctl is-enabled "$unit" >/dev/null 2>&1; then
+            systemctl restart "$unit" 2>/dev/null || systemctl start "$unit" 2>/dev/null || \
+                warn "$unit 卸掉门控后未能立即拉起"
+        fi
+    done
 }
 
 install_gamesir_bridge() {
@@ -544,8 +774,6 @@ install_gamesir_bridge() {
         install -m 755 "$ROOT/packaging/gamepad-r7/gamesir-xbox-status" /usr/local/sbin/gamesir-xbox-status
     fi
     install -m 644 "$unit_src" /etc/systemd/system/gamesir-xboxd.service
-    # R18 does not use the R17 startup_gate ExecStart wrapper.
-    rm -f /etc/systemd/system/gamesir-xboxd.service.d/zzzz-r17-ready.conf
     if [ -n "$rules_src" ]; then
         install -m 644 "$rules_src" /etc/udev/rules.d/70-gamesir-xbox-bridge.rules
         udevadm control --reload-rules 2>/dev/null || true
@@ -562,7 +790,7 @@ install_pad_pairing_support() {
     # Marker makes `robotctl pad pair` stop btd for the pairing window. Do not
     # force Privacy=device here — that breaks reconnect on boards that only need the pause.
     case "$BOARD" in
-        orangepi|radxa) ;;
+        orangepi|orangepi3w|radxa) ;;
         *)
             say "通用板：不写 btd 配对暂停标记（需要时可 sudo touch /var/lib/robot/weird-ble）"
             return 0
@@ -612,6 +840,7 @@ install_units() {
         "btd/systemd/btd.service:btd" \
         "mediad/systemd/mediad.service:mediad" \
         "padd/systemd/padd.service:padd" \
+        "netpadd/systemd/netpadd.service:netpadd" \
         "tof/systemd/tofd.service:tofd" \
         "updater/systemd/updaterd.service:updaterd"
     do
@@ -807,7 +1036,11 @@ pairs = {
     "stand": '"none"',
     "ground_pick": '"/opt/robot/feetech-ft5-r5/models/b14e3a8b56ddbb8d2d831e727774a168/policy.onnx"',
     "kick_left": '"/opt/robot/feetech-ft5-r5/models/ee0376c927044cdece056ba1d3e6eac7/policy.onnx"',
-    "kick_right": '"/opt/robot/feetech-ft5-r5/models/67ad09d82f4865d222a7ae06f250cf9f/policy.onnx"',
+    "kick_right": (
+        '"/opt/robot/feetech-ft5-r5/models/67ad09d82f4865d222a7ae06f250cf9f/policy.onnx"'
+        if Path("/opt/robot/feetech-ft5-r5/models/67ad09d82f4865d222a7ae06f250cf9f/policy.onnx").is_file()
+        else '"none"'
+    ),
     "roulade": '"/opt/robot/feetech-ft5-r5/models/59e15d7b04d0c40e9b11b8a70bdecae6/policy.onnx"',
 }
 for key, value in pairs.items():
@@ -819,6 +1052,69 @@ for key, value in pairs.items():
 path.write_text(text, encoding="utf-8")
 print("policy paths updated")
 PY
+}
+
+# HD1910 ships with the voice call and the trigger sounds on. The commented
+# defaults in deploy/robotd.toml leave [bobo] off and never render the bank,
+# so R3 says "语音对话没开" and LT/RT stay silent.
+apply_r18_voice() {
+    if [ ! -f "$CONFIG" ]; then
+        return 0
+    fi
+    say "写入语音对话和 LT/RT 叫声"
+    python3 - "$CONFIG" <<'PY' || warn "语音配置没写上，请手工打开 [bobo] enabled"
+from pathlib import Path
+import re, sys
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+
+def set_key(text, section, key, value):
+    mark = re.search(r'(?m)^\[%s\]\s*$' % re.escape(section), text)
+    if not mark:
+        sys.exit("robotd.toml 里没有 [%s]" % section)
+    start = mark.end()
+    nxt = re.search(r'(?m)^\[(?!\[)', text[start:])
+    end = start + nxt.start() if nxt else len(text)
+    body = text[start:end]
+    live = re.compile(r'(?m)^(\s*)' + re.escape(key) + r'\s*=\s*.*$')
+    commented = re.compile(r'(?m)^(\s*)#\s*' + re.escape(key) + r'\s*=\s*.*$')
+    line = r'\1%s = %s' % (key, value)
+    if live.search(body):
+        body = live.sub(line, body, count=1)
+    elif commented.search(body):
+        body = commented.sub(line, body, count=1)
+    else:
+        body = '\n%s = %s' % (key, value) + body
+    return text[:start] + body + text[end:]
+
+text = set_key(text, "bobo", "enabled", "true")
+text = set_key(text, "bobo", "url", '"http://music.ota.bobomaker.com/xiaozhi/ota/"')
+text = set_key(text, "audio", "enabled", "true")
+text = set_key(text, "audio", "device", '"plughw:aic3104"')
+text = set_key(text, "audio", "capture_pcm", '"duckmix_cap"')
+text = set_key(text, "audio", "bank", '"/var/lib/robot/sounds"')
+if not re.search(r'(?m)^feetech_calibration\s*=', text):
+    text, n = re.subn(
+        r'(?m)^(protocol = "feetech"\n)',
+        '\\1feetech_calibration = "/etc/robot/feetech-ft5/hd1910-calibration.toml"\n',
+        text,
+        count=1,
+    )
+    if n != 1:
+        sys.exit("robotd.toml 里插不进 feetech_calibration")
+path.write_text(text, encoding="utf-8")
+print("voice config updated")
+PY
+}
+
+ensure_voice_bank() {
+    sounds="$BIN_DST/sounds"
+    if [ ! -x "$sounds" ]; then
+        warn "没有 $sounds，LT/RT 叫声库没生成"
+        return 0
+    fi
+    say "生成叫声库 /var/lib/robot/sounds"
+    "$sounds" ensure-bank || warn "叫声库没有生成，LT/RT 暂时没有声音"
 }
 
 echo "本地固件目录：$ROOT"
@@ -855,6 +1151,9 @@ case "$BOARD" in
     orangepi)
         orangepi_overlays
         ;;
+    orangepi3w)
+        orangepi_a733_uart1m
+        ;;
     *)
         say "通用 Ubuntu：不改设备树"
         ;;
@@ -863,9 +1162,12 @@ install_binaries
 install_cli_path
 install_units
 install_gamesir_bridge
+remove_r17_startup_gates
 install_pad_pairing_support
 install_onnxruntime
 apply_policy_paths_if_models_present
+apply_r18_voice
+ensure_voice_bank
 install_button
 
 echo
@@ -885,8 +1187,13 @@ if [ "$ORT_INSTALLED" = 1 ]; then
 else
     echo "  ONNX Runtime 未装上 — 走路策略无法推理。见上方警告。"
 fi
+echo "  语音对话  [bobo] enabled = true ，OTA http://music.ota.bobomaker.com/xiaozhi/ota/"
+echo "  叫声      [audio] 打开，库 /var/lib/robot/sounds （LT 滑音，RT 短叫）"
 if [ "$BOARD" = orangepi ]; then
-    echo "  Orange Pi：UART0=/dev/ttyS0，user_overlays 含 apb2-300m aic3104-h616"
+    echo "  Orange Pi Zero 2W：UART0=/dev/ttyS0，user_overlays 含 apb2-300m aic3104-h616"
+fi
+if [ "$BOARD" = orangepi3w ]; then
+    echo "  Orange Pi Zero 3W：UART0=/dev/ttyS0，CCU 160 MHz，overlays=i2c0，user_overlays 含 uart0-160m aic3104"
 fi
 echo
 echo "手柄配对（盖世小鸡 Nova 2 Lite：Home+X 后 Home+截图快闪）："

@@ -51,3 +51,6 @@ venv/
 
 # Local backups
 .backup/
+
+# Local color studio, not published
+07-ColorStudio/

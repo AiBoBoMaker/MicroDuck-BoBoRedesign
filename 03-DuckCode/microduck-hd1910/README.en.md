@@ -25,9 +25,16 @@ The current system image is **BoBoMaker**. Flash it to a microSD card and boot i
 
 1. Download the BoBoMaker system image. Baidu Pan share “Microduck-BoBoR18-20261202-v2.xz”: [open the share](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm), extraction code `8arm`. After downloading, decompress it and use Win32 Disk Imager to write the `img` to a TF card of at least 29.1 GB.
 2. With no saved home Wi-Fi, join `Microduck` (password `12345678`) and open `http://10.42.0.1:8088` to enter the home network.
-3. [Download the BoBoMaker console](firmware/Microduck-BoBoMaker-Console.zip), extract it, and run `start.cmd`; on macOS / Linux run `bash start.command`. The local page is `http://127.0.0.1:8090`.
-4. Enter your own `username@robot-IP` and SSH details. Check your robot's calibration, then follow **HOME → hold → walk**. The image preinstalls robot services; upgrade an existing system using “系统维护 → 随包固件” (System Maintenance → Bundled Firmware).
-5. For training, [download this repository's Training Studio](../../04-TrainCode/Microduck-Training-Studio.zip), run `start-training.cmd` or `bash start-training.command`, and open `http://127.0.0.1:8092`.
+3. Once the duck accepts SSH, copy the config script to the board and run it. It writes the calibration path, the HD1910 policies, voice chat, and the LT/RT sounds, and it enables the onboard sound card. If the sound-card device tree changes, the board reboots and the SSH session drops. Replace the IP with this duck's address:
+
+```powershell
+scp "k:\MicroDuck-BoBoRedesign\03-DuckCode\microduck-hd1910\firmware\scripts\apply-r18-robotd-toml.sh" root@192.168.1.152:/tmp/
+ssh root@192.168.1.152 "sed -i 's/\r$//' /tmp/apply-r18-robotd-toml.sh && sh /tmp/apply-r18-robotd-toml.sh"
+```
+
+4. [Download the BoBoMaker console](firmware/Microduck-BoBoMaker-Console.zip), extract it, and run `start.cmd`; on macOS / Linux run `bash start.command`. The local page is `http://127.0.0.1:8090`.
+5. Enter your own `username@robot-IP` and SSH details. Check your robot's calibration, then follow **HOME → hold → walk**. The image preinstalls robot services; upgrade an existing system using “系统维护 → 随包固件” (System Maintenance → Bundled Firmware).
+6. For training, [download this repository's Training Studio](../../04-TrainCode/Microduck-Training-Studio.zip), run `start-training.cmd` or `bash start-training.command`, and open `http://127.0.0.1:8092`.
 
 Training uses an NVIDIA GPU and Linux / WSL2. Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) first. Initial environment preparation downloads a pinned training engine and dependencies. There are currently 14 action categories and 35 task recipes; see the [training console README](../../04-TrainCode/training-console/README.en.md).
 
