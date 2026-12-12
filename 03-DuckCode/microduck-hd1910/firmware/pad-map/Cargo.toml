@@ -1,0 +1,13 @@
+[package]
+name = "pad-map"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gamepad wire format and mapping bits shared by padd and netpadd"
+
+[dependencies]
+robotd-params = { path = "../robotd-params" }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

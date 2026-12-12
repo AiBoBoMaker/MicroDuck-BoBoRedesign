@@ -1,0 +1,68 @@
+.mai{display:grid;gap:14px;color:var(--paper,#f4f1ea);min-width:0;padding-bottom:8px}
+.mai *{box-sizing:border-box;min-width:0}
+.mai [hidden]{display:none!important}
+.mai h1,.mai h2,.mai h3,.mai p{margin:0}
+.mai h1{font-family:Arial Black,"Microsoft YaHei",sans-serif;font-size:clamp(1.65rem,6vw,2rem);line-height:1.2;letter-spacing:-.04em;color:#fff;text-shadow:3px 3px 0 #6a6a6a}
+.mai h2{font-size:1.05rem}.mai h3{font-size:.88rem}
+.mai-heading,.mai-card-head,.mai-field-head,.mai-buttons,.mai-chat-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mai-heading,.mai-card-head,.mai-field-head{justify-content:space-between}
+.mai-heading{padding:2px 2px 0}
+.mai .badge{font-size:.77rem;font-weight:800;background:#e8ff47;color:#141414;padding:6px 10px;border-radius:99px}
+.mai .badge.neutral{background:#1c1c1c;color:#bdbdbd;border:2px solid #f4f1ea}
+.mai-card,.mai-live{border:2px solid var(--line,#f4f1ea);border-radius:var(--radius,18px);background:#141414;overflow:hidden;box-shadow:4px 4px 0 #5a5a5a}
+.mai-live{padding:18px;background:#141414;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mai-meter{display:flex;align-items:center;gap:10px}
+.mai-meter svg{width:54px;height:26px;fill:none;stroke-width:4;stroke-linecap:round}
+#ai-mic-wave-line{stroke:#3a3a3a}#ai-mic-wave-active{stroke:#e8ff47}
+.mai .mai-meter strong{display:block;font-size:.91rem}
+.mai small,.mai-subtle,.mai .ai-chat-meta,.mai #ai-vision-state{font-size:.77rem;line-height:1.5;color:var(--muted,#716776)}
+.mai .mai-meter small{display:block;font-variant-numeric:tabular-nums}
+.mai .mai-live .mai-buttons{gap:6px}
+.mai button,.mai a{font:inherit}
+.mai button{display:inline-flex;align-items:center;justify-content:center;line-height:1.25;min-height:40px;padding:8px 13px;background:#101010;color:#f4f1ea;border:2px solid #f4f1ea;border-radius:12px;box-shadow:3px 3px 0 #5a5a5a;font-size:.83rem;font-weight:800;cursor:pointer;touch-action:manipulation}
+.mai button.mai-primary{background:#e8ff47;border-color:#141414;color:#141414}
+.mai button:disabled{opacity:.48;cursor:default}
+.mai a{color:#e8ff47;font-size:.84rem;font-weight:800;text-underline-offset:.2em}
+.mai-card-head,.mai-chat-actions{padding:14px 16px}
+.mai-card-head>small{max-width:65%;text-align:right}
+.mai-chat-actions{border-top:2px dashed #3a3a3a;justify-content:flex-start}
+.mai-chat-actions .mai-check{margin-left:auto}
+.mai-conversation>.mai-subtle{padding:0 16px 12px;text-align:right}
+.mai #ai-dialogue{max-height:clamp(200px,32dvh,415px);overflow-y:auto;padding:5px 13px 12px;scrollbar-gutter:stable}
+.mai .ai-chat-empty{padding:12px 0;display:grid;place-content:center;text-align:center;color:var(--muted,#716776);font-size:.88rem}
+.mai .ai-chat-line{display:flex;gap:6px;margin:7px 0;align-items:flex-start;overflow-wrap:anywhere}
+.mai .ai-chat-avatar{font-size:.68rem;letter-spacing:.02em;font-weight:800;padding:7px 5px;border-radius:10px;background:#1c1c1c;color:#e8ff47;border:2px solid #e8ff47;flex:none}
+.mai .ai-chat-line.user{flex-direction:row-reverse}
+.mai .ai-chat-line.user .ai-chat-avatar{background:#e8ff47;color:#141414;border-color:#141414}
+.mai .ai-chat-body{max-width:85%;border-radius:14px;padding:8px 10px;background:#101010;border:2px solid #2a2a2a}
+.mai .ai-chat-line.user .ai-chat-body{background:#1c1c1c;border-color:#e8ff47}
+.mai .ai-chat-meta{font-size:.67rem;margin-bottom:2px}
+.mai .ai-chat-body p,.mai .ai-chat-photo-question{font-size:.9rem;line-height:1.6;white-space:pre-wrap}
+.mai .ai-chat-photo img,.mai #ai-vision-frame{max-width:100%;width:auto;height:auto;max-height:240px;border-radius:10px;display:block;margin:4px 0}
+.mai .ai-chat-distance{font-size:.74rem;margin-top:4px}.mai .ai-replay{min-height:30px;margin-inline-start:5px;padding:4px 6px}
+.mai .mai-fold summary{list-style:none;cursor:pointer;font-size:.94rem;font-weight:700;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mai .mai-fold summary::-webkit-details-marker{display:none}
+.mai .mai-fold>summary::after{content:'';width:8px;height:8px;border:solid #e8ff47;border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:4px}
+.mai .mai-fold[open]>summary::after{transform:rotate(225deg)}
+.mai-stack{display:grid;gap:12px;padding:0 16px 17px}
+.mai label:not(.mai-check){font-weight:650;font-size:.86rem}
+.mai .mai-check{display:inline-flex;align-items:center;gap:6px;line-height:1.3;font-size:.83rem;font-weight:600}
+.mai input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none;accent-color:#e8ff47;padding:0}
+.mai input:not([type=checkbox]),.mai textarea,.mai select{width:100%;min-height:42px;padding:8px 10px;font:inherit;font-size:16px;color:#f4f1ea;line-height:1.4;background:#0c0c0c;border:2px solid #f4f1ea;border-radius:10px}
+.mai select{max-width:100%}.mai label>input:not([type=checkbox]),.mai label>textarea,.mai-field-head+input{margin-top:5px}
+.mai textarea{resize:vertical}
+.mai .mai-chips{display:flex;flex-wrap:wrap;font-size:.78rem;gap:5px}
+.mai .ai-skill-chip{background:#101010;border:2px solid #e8ff47;color:#e8ff47;border-radius:99px;padding:4px 9px}
+.mai #ai-message{background:#101010;border:2px solid #f4f1ea;font-size:.86rem;padding:10px 14px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mai #ai-message[data-error=true],.mai [data-error=true]{color:#ffb4a8}
+.mai #ai-message[data-error=true]{background:#2a1210;border-color:#ff5a4a}
+.mai #ai-voice-manager{width:min(90vw,410px);max-height:min(80dvh,640px);padding:14px;color:#f4f1ea;background:#141414;border:2px solid #f4f1ea;border-radius:20px;overflow:auto;box-shadow:6px 6px 0 #5a5a5a}
+.mai #ai-voice-manager::backdrop{background:#000000aa}
+.mai #ai-voice-manager .mai-stack,.mai #ai-voice-manager .mai-card-head{padding:6px 0}
+.mai #ai-voice-list{display:grid;gap:5px;max-height:26dvh;overflow:auto;margin:8px 0}
+.mai .ai-voice-list-row{width:100%;display:grid;justify-items:start;justify-content:stretch;text-align:left;gap:2px;overflow-wrap:anywhere}
+.mai .ai-voice-list-row[aria-pressed=true]{background:#e8ff47;color:#141414;border-color:#141414}
+.mai #ai-trace{overflow:auto;max-height:245px;overscroll-behavior:contain}
+.mai .ai-trace-row{border-top:1px solid #2a2a2a;padding:7px 1px;font-size:.8rem;overflow-wrap:anywhere}
+.mai .ai-trace-meta,.mai .ai-trace-row summary{color:#bdbdbd;font-size:.73rem}
+.mai .ai-trace-row summary{padding:3px 0}.mai .ai-trace-row pre{white-space:pre-wrap;font-size:.71rem}

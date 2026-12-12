@@ -1,0 +1,13 @@
+[Unit]
+Description=A733 apb-uart 160 MHz for Feetech 1 Mbps
+DefaultDependencies=no
+After=sysinit.target systemd-modules-load.service
+Before=basic.target serial-getty@ttyS0.service robotd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/orangepi-a733-apb-uart-160m.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -120,7 +120,7 @@ def ssh_loop(target, config, emit, stop, system_log=None, connection_pause=None)
             if stop.wait(.2) or connection_pause is not None and connection_pause.is_set():break
 
 
-def handler_for(store, config, controller=None, service_controller=None, connection=None):
+def handler_for(store, config, controller=None, service_controller=None, connection=None, workspace=None):
     static_cache={}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -153,7 +153,7 @@ def handler_for(store, config, controller=None, service_controller=None, connect
 
         def do_POST(self):
             scanning = self.path == "/api/lan-scan"
-            endpoint = connection if self.path == "/api/connection" else store if self.path == "/api/inspection" and config.get("service_enabled") else service_controller if self.path in ("/api/service", "/api/service/connection", "/api/service/models", "/api/service/firmware", "/api/service/firmware/upload", "/api/service/diagnostic") else controller if self.path == "/api/control" else None
+            endpoint = workspace if self.path == "/api/maintenance" else connection if self.path == "/api/connection" else store if self.path == "/api/inspection" and config.get("service_enabled") else service_controller if self.path in ("/api/service", "/api/service/connection", "/api/service/models", "/api/service/firmware", "/api/service/firmware/upload", "/api/service/diagnostic") else controller if self.path == "/api/control" else None
             if endpoint is None and not scanning:
                 return self.reply({"error": "当前模式不提供此控制接口"}, 405)
             host = self.headers.get("Host", "")
@@ -188,7 +188,7 @@ def handler_for(store, config, controller=None, service_controller=None, connect
             try:
                 if scanning:
                     return self.reply(lan_scan.handle(payload))
-                if connection and not connection.active and self.path in ('/api/control', '/api/service', '/api/service/models', '/api/service/connection', '/api/service/diagnostic'):
+                if connection and not connection.active and self.path in ('/api/control', '/api/service', '/api/service/models', '/api/service/connection', '/api/service/diagnostic', '/api/maintenance'):
                     if self.path != '/api/service' or payload.get('command', {}).get('action') != 'forget-sudo-password':
                         return self.reply({'error':'SSH 尚未连接，请在摄像头上方连接 Zero'}, 503)
                 if self.path == "/api/service/models": return self.reply(service_controller.models())
@@ -215,6 +215,16 @@ def handler_for(store, config, controller=None, service_controller=None, connect
             if origin and origin != "http://" + self.headers.get("Host", ""):
                 return self.reply({"error": "禁止跨站读取"}, 403)
             path = unquote(urlparse(self.path).path)
+            if path == '/api/maintenance/imu/events':
+                from maintenance_events import serve_imu_events
+                return serve_imu_events(self, config, workspace)
+            if path == '/api/maintenance/positions/events':
+                from maintenance_events import serve_position_events
+                return serve_position_events(self, config, workspace)
+            if path == '/api/maintenance':
+                if workspace is None:
+                    return self.reply({"error": "当前模式不提供维护接口"}, 405)
+                return self.reply(workspace.status())
             if path == '/api/control/socket':
                 from control_socket import upgrade
                 return upgrade(self, config, controller)
@@ -228,7 +238,7 @@ def handler_for(store, config, controller=None, service_controller=None, connect
                         sent_aux.clear(); sent_aux['generation'] = hub.generation
                     snapshot = store.peek()
                     with store.lock:
-                        extra = {'service_operation':store.service_operation,
+                        extra = {'service_operation':store.service_operation or bool(workspace and workspace.busy_or_active()),
                                  'connection_paused':store.connection_paused.is_set(),
                                  'inspection_active':store.inspection_active,
                                  'gait_capture':store.clock() < store.gait_capture_until}
@@ -333,6 +343,7 @@ def main(argv=None):
     store.system_log.add('中控启动',f'R17 v{VERSION} · {mode} · 默认显示启动四步、操作结果与失败原因')
     controller = Controller(store, args.ssh, args.robotd_socket) if control_enabled else None
     service_controller = None
+    workspace = None
     if mode == "service":
         from service_control import ServiceController
         service_controller = ServiceController(store, args.ssh, args.robotd_socket,controls=controller,warm=False)
@@ -356,6 +367,10 @@ def main(argv=None):
         connection = Connection(store, config, controller, service_controller, raw_loop, agent_config)
     else:
         import agent
+    if service_controller is not None:
+        from workspace_control import WorkspaceController
+        workspace = WorkspaceController(store, service_controller, controller, connection)
+        store.workspace = workspace
     def record():
         while not stop.wait(.1):
             store.snapshot()
@@ -364,7 +379,7 @@ def main(argv=None):
     server = None
     try:
         try:
-            server = ThreadingHTTPServer((args.bind, args.port), handler_for(store, config, controller, service_controller, connection))
+            server = ThreadingHTTPServer((args.bind, args.port), handler_for(store, config, controller, service_controller, connection, workspace))
         except OSError:
             print(f"无法启动本地端口 {args.port}，请先关闭旧中控窗口；未打开页面。", flush=True)
             return 2
@@ -384,7 +399,7 @@ def main(argv=None):
         stop.set()
         store.connection_paused.set()
         # One failed teardown must not retain another connection or the log file.
-        cleanups = [owner.close for owner in (service_controller, connection, controller) if owner]
+        cleanups = ([workspace.close] if workspace else []) + [owner.close for owner in (service_controller, connection, controller) if owner]
         if server: cleanups.append(server.server_close)
         cleanups.extend((close_owned_processes, store.system_log.close))
         for close in cleanups:

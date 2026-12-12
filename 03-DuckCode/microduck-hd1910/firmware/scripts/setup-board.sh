@@ -708,7 +708,8 @@ configure_tof() {
     # i2c3 controller by its device-tree address, and the bit-banged i2c-gpio bus
     # by name. Only one exists at a time, so the symlink follows whichever it is.
     content='SUBSYSTEM=="i2c-dev", KERNELS=="fe5c0000.i2c", SYMLINK+="i2c-pihat"
-SUBSYSTEM=="i2c-dev", ATTR{name}=="i2c-gpio-pihat", SYMLINK+="i2c-pihat"'
+SUBSYSTEM=="i2c-dev", ATTR{name}=="i2c-gpio-pihat", SYMLINK+="i2c-pihat"
+SUBSYSTEM=="i2c-dev", KERNELS=="2510000.twi", SYMLINK+="i2c-pihat"'
 
     if [ -f "$rule" ] && [ "$(cat "$rule")" = "$content" ]; then
         say "ToF: /dev/i2c-pihat rule already in place"

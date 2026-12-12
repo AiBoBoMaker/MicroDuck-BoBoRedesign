@@ -6,16 +6,18 @@
 #   1. 鸭子正常关机，拔出 TF 卡，插入读卡器接到 Ubuntu
 #   2. lsblk 确认卡设备（例如 /dev/sdb，切勿选错系统盘）
 #   3. sudo bash make-orangepi-clone-image.sh /dev/sdb
-#   4. 得到 ~/Microduck-OPi-R18-clean-YYYYMMDD.img.xz
+#   4. 得到 ~/Microduck-OPi-R18-clean-YYYYMMDD.img.xz（约数 GB，不是 64G）
 #
-# 刷到新卡：
+# 刷到新卡（8G / 16G 即可，只要大于镜像解压后的尺寸）：
 #   sudo xz -dc Microduck-OPi-R18-clean-*.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+# 新卡首次开机由 Armbian 把 root 扩到整张卡。
 #
 # 环境变量（可选）：
 #   OUT=/path/to/out.img.xz   输出路径
 #   KEEP_SSH_HOST_KEYS=1      保留 SSH 主机密钥（默认删除，首启会重生）
 #   KEEP_MACHINE_ID=1         保留 machine-id（默认清空，首启会重生）
 #   SKIP_ZEROFREE=1           跳过 zerofree（默认有则做，利于压缩）
+#   SKIP_SHRINK=1             整盘 dd（会得到 64G 镜像，不能刷小卡）
 
 set -euo pipefail
 
@@ -37,7 +39,8 @@ usage() {
   lsblk
   sudo bash make-orangepi-clone-image.sh /dev/sdb
 
-会挂载卡上的分区，删除 Wi-Fi 连接与标定等，再整盘 dd 并 xz 压缩。
+会挂载卡上的分区，删除 Wi-Fi 连接与标定等，把 root 文件系统缩到「已用+余量」，
+只拷到最后一个分区末尾再 xz。源卡分区会再扩回整卡，日常容量不变。
 EOF
 }
 
@@ -119,6 +122,7 @@ esac
 WORK=$(mktemp -d /tmp/microduck-clone-XXXXXX)
 BOOT_MNT="$WORK/boot"
 ROOT_MNT="$WORK/root"
+RESTORE_SRC=0
 mkdir -p "$BOOT_MNT" "$ROOT_MNT"
 cleanup() {
   set +e
@@ -130,6 +134,10 @@ cleanup() {
     [ -d "$m" ] || continue
     umount -R "$m" 2>/dev/null
   done
+  if [ "${RESTORE_SRC:-0}" = 1 ]; then
+    restore_source_root 2>/dev/null || true
+    RESTORE_SRC=0
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -306,8 +314,93 @@ for m in "$WORK"/p* "$WORK"/mmcblk* "$WORK"/sd*; do
 done
 sleep 1
 
-say "整盘写入 $RAW （约 ${SIZE_G} GiB，需足够磁盘空间）"
-dd if="$DEV" of="$RAW" bs=4M status=progress conv=fsync
+part_num_of() {
+  # /dev/sdb2 → 2；/dev/mmcblk1p2 → 2
+  local p disk
+  p=$(basename "$1")
+  disk=$(basename "$DEV")
+  p=${p#"$disk"}
+  p=${p#p}
+  printf '%s' "$p"
+}
+
+restore_source_root() {
+  local n
+  n=$(part_num_of "$ROOT_PART")
+  [ -n "$n" ] || return 0
+  say "把源卡 root 分区扩回整卡（你的 64G 卡容量不变）"
+  if command -v sgdisk >/dev/null 2>&1; then
+    sgdisk -e "$DEV" >/dev/null 2>&1 || true
+  fi
+  parted -s "$DEV" unit % resizepart "$n" 100% || \
+    warn "源卡 parted 扩分区失败，可在鸭子上重启让 Armbian 自己扩"
+  partprobe "$DEV" 2>/dev/null || true
+  sleep 1
+  e2fsck -f -y "$ROOT_PART" >/dev/null 2>&1 || true
+  resize2fs "$ROOT_PART" || warn "源卡 resize2fs 失败"
+}
+
+shrink_root_for_image() {
+  local n start_s fs_bytes pad_s new_end orig_end block_count block_size
+  n=$(part_num_of "$ROOT_PART")
+  [ -n "$n" ] || die "无法从 $ROOT_PART 解析分区号"
+  command -v parted >/dev/null 2>&1 || die "需要 parted：sudo apt-get install -y parted"
+  command -v resize2fs >/dev/null 2>&1 || die "需要 e2fsprogs：sudo apt-get install -y e2fsprogs"
+
+  say "e2fsck / resize2fs -M（只缩文件系统，不动 boot0）"
+  e2fsck -f -y "$ROOT_PART"
+  resize2fs -M "$ROOT_PART"
+  block_count=$(tune2fs -l "$ROOT_PART" | awk -F: '/Block count/{gsub(/ /,"",$2); print $2}')
+  block_size=$(tune2fs -l "$ROOT_PART" | awk -F: '/Block size/{gsub(/ /,"",$2); print $2}')
+  [ -n "$block_count" ] && [ -n "$block_size" ] || die "tune2fs 读不到块数"
+  fs_bytes=$((block_count * block_size))
+  start_s=$(cat "/sys/class/block/$(basename "$ROOT_PART")/start")
+  orig_end=$(cat "/sys/class/block/$(basename "$ROOT_PART")/size")
+  orig_end=$((start_s + orig_end - 1))
+  # 512MiB 余量，避免装完立刻写满；仍远小于 8G 卡
+  pad_s=$((512 * 1024 * 1024 / 512))
+  new_end=$((start_s + fs_bytes / 512 + pad_s - 1))
+  if [ "$new_end" -gt "$orig_end" ]; then
+    new_end=$orig_end
+  fi
+  say "root 分区 $n：start=${start_s}s 缩到 ${new_end}s（文件系统约 $((fs_bytes/1024/1024)) MiB）"
+  parted -s "$DEV" unit s resizepart "$n" "${new_end}s"
+  partprobe "$DEV" 2>/dev/null || true
+  sleep 1
+}
+
+image_sector_count() {
+  local end ptype
+  end=$(parted -m -s "$DEV" unit s print | awk -F: '
+    /^[0-9]+:/ { e=$3; gsub(/s/,"",e) }
+    END { print e }
+  ')
+  [ -n "$end" ] || die "读不到最后一个分区结束扇区"
+  ptype=$(blkid -s PTTYPE -o value "$DEV" 2>/dev/null || true)
+  if [ "$ptype" = "gpt" ]; then
+    end=$((end + 34))
+  else
+    end=$((end + 1))
+  fi
+  printf '%s' "$end"
+}
+
+if [ "${SKIP_SHRINK:-0}" = 1 ]; then
+  say "SKIP_SHRINK=1：整盘写入 $RAW （约 ${SIZE_G} GiB）"
+  dd if="$DEV" of="$RAW" bs=4M status=progress conv=fsync
+else
+  shrink_root_for_image
+  RESTORE_SRC=1
+  IMG_SECTORS=$(image_sector_count)
+  IMG_MIB=$(( (IMG_SECTORS * 512 + 1048575) / 1048576 ))
+  say "只拷前 ${IMG_MIB} MiB 到 $RAW（不是整张 ${SIZE_G} GiB 卡）"
+  dd if="$DEV" of="$RAW" bs=1M count="$IMG_MIB" status=progress conv=fsync
+  if command -v sgdisk >/dev/null 2>&1; then
+    sgdisk -e "$RAW" >/dev/null 2>&1 || true
+  fi
+  restore_source_root
+  RESTORE_SRC=0
+fi
 
 say "压缩为 $OUT"
 if command -v xz >/dev/null 2>&1; then

@@ -21,6 +21,10 @@
 # `robotd --port`, which is the dev escape hatch rather than the thing to edit here.
 port = "/dev/ttyS2"
 
+# HD1910 / R18. Without this, --commissioning exits immediately:
+# `--read-only/--commissioning requires bus.protocol=feetech`.
+protocol = "feetech"
+
 # Read the bus with fast sync read (protocol 2.0 instruction 0x8A) instead of a plain sync
 # read. The 16 devices append their answers to one status packet rather than each sending
 # its own, so the bus turns around once per tick instead of 16 times.
@@ -337,17 +341,19 @@ mode = "walk"
 
 [bobo]
 # Voice call. Right-stick click (R3) and the guide/Xbox button were unused;
-# a press connects and listens, a press while the server is speaking interrupts it,
-# and a press while listening hangs up. The phone pad's 对话 key is that same R3.
+# a press asks robotd to toggle xiaozhi-bobotd (py-xiaozhi on the duck).
+# Idle → connect and listen; already in a call → hang up.
+# The phone pad's 对话 key is that same R3.
 #
-# Off until a server is named. The duck's own quacks give the speaker up for the call.
+# Off until a server is named. Install deploy2tf/xiaozhi-bobotd so the Python
+# client is running; robotd only forwards the button and reads call status.
 # Petting detection and this call share the microphone; leave pet_detect off while
 # a call should be able to hear.
 #
 # `url` is either a websocket (`ws://` / `wss://`) or an OTA HTTP(S) endpoint that
 # returns JSON with `websocket.url` (same flow as py-xiaozhi). Prefer the OTA URL
-# so the device registers firmware version before chatting. A successful connect
-# plays two short beeps, then listens; VAD / end-of-utterance stay on the server.
+# so the device registers firmware version before chatting. VAD / end-of-utterance
+# stay on the server. Copy the same URL into /etc/xiaozhi-bobotd.env.
 # enabled = false
 # url = "http://music.ota.bobomaker.com/xiaozhi/ota/"
 # token = ""
@@ -553,3 +559,17 @@ mode = "walk"
 # Head radians per pad radian. 1 follows the pad exactly; more turns a small wrist movement into
 # a large head movement. The head's own travel limit still applies.
 # gain = 1.0
+
+# ── LAN UDP pad (netpadd) ──────────────────────────────────────────────────────
+#
+# Off by default: Bluetooth `padd` keeps the robot. Turn this on to drive from the
+# phone APK「网上」tab or `duckctl udp-pad`. Then restart both:
+#   sudo systemctl restart padd netpadd
+# Anyone on the LAN who can reach port 4210 can drive — trusted wifi only.
+#
+# [netpad]
+# enabled = false
+# port = 4210
+# max_hz = 30
+# stale_ms = 300
+# timeout_ms = 1000

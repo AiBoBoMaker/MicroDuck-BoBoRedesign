@@ -31,6 +31,14 @@
 
 > **当前状态：** HD-1910-C001 外壳已实际打印装配验证。当前发布的系统固件是 **BoBoMaker**，面向 **香橙派 Zero 3W**。固件版本仍是官方 0.15.1 · control.43 · API40；中控版本号是 R17 V167（1.0.167），板端安装包称为 R18。系统镜像在百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)」（提取码 `8arm`）。中控包是 `03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip`，训练中控包是 `04-TrainCode/Microduck-Training-Studio.zip`（R1.5.27）。没有已保存的家庭 Wi-Fi 时，开机热点为 **Microduck** / **12345678**，页面 http://10.42.0.1:8088。
 
+## 近期改动
+
+- **中控四个入口。** 顶栏互斥切换：硬件测试、舵机编号、调试、运行。硬件测试和舵机编号会停掉 `robotd`，改用板上的舵机串口。硬件测试看 IMU 姿态、麦克风电平和喇叭鸭叫。舵机编号在这条总线上扫描、改号；目标编号已被占用时对调那两颗，也可以把单颗当前位置写成 2048。不另接飞特 URT 调试板。
+- **手机。** APK 的「网上」页用 UDP 把官方手柄状态发给鸭子上的 `netpadd`，和蓝牙盖世小鸡页互斥。对话键仍发 R3。鸭子上还可以跑 `firmware/console/mobile_web.py`，手机浏览器打开 `http://鸭子IP:8091/`。这一页的 AI 标签还没有接上语音服务。
+- **香橙派 Zero 3W（A733）。** 舵机总线仍是 UART0 `/dev/ttyS0`、1 Mbps。安装脚本按设备树选择这块板，开机把 APB 串口时钟收到 160 MHz，再把 `baud_base` 设成 10000000。不要套用 Zero 2W 的 `apb2-300m`。声卡设备树有改动，或蓝牙没有控制器时，脚本会重启整机；没有控制器时不要 `systemctl restart bluetooth`。
+- **Windows 上看舵机有没有回应。** 运行 `03-DuckCode/microduck-hd1910/firmware/tools/feetech_bus_scan.py`。它通过 USB 舵机板询问编号 0–253，结果留在窗口里，不会转动舵机。鸭子本机对应的是 `firmware/tools/bus_monitor.py --scan`，跑之前先停 `robotd`。
+- **外壳。** 脸换成 IMX219 摄像头版本 `脸-IMX219.stl`。躯体增加香蕉形 PCB 锁扣，电池背板加强到能装 1.6 mm Hub。HD-1910 的老版 STL 和仓库根上的 `0位支架.stp` 已从仓库移除。
+
 ## 项目目标
 
 - **可打印复刻** —— 将注塑外壳改为适合 FDM/SLA 的分件模型，并按打印工艺调整公差与受力结构
@@ -75,10 +83,9 @@ MicroDuck-BoBoRedesign/
 
 - **`01-XL330-M288-T/`** —— 适配原版 Dynamixel XL330-M288-T 的 STL。文件名带数量后缀（如 `左脚x1.stl`、`大腿固定件x2.stl`、`舵盘x4.stl`），共 28 个 STL 文件；目录内 `CHANGELOG.md` 记录了 2026-09-19 的装配与结构改进。
 - **`02-HD-1910-C001/`** —— 适配飞特 HD-1910-C001 的 STL，是当前主推且已验证打印装配的方案。
-  - `stl模型/`：最新模型，按颜色/材料分盘——`TPU部分/`（脚底、滑轮）、`支撑部分/`、`橙色部分/`、`躯体部分/`、`黑色部分/`；
-  - `老版/`：早期模型，仅供参考，含 `摆盘文件.3mf`。
+  - `stl模型/`：按颜色/材料分盘——`TPU部分/`（脚底、滑轮）、`支撑部分/`、`橙色部分/`、`躯体部分/`、`黑色部分/`；
+  - `支撑部分/脸-IMX219.stl`：IMX219 摄像头脸壳；`躯体部分/banana_pcb_locker_香蕉形PCB锁扣.stl`：香蕉形 PCB 锁扣；`躯体部分/电池背板-香蕉板加强-支持1.6mmHUB.stl`：配合 1.6 mm Hub 的电池背板；
   - 打印建议：外壳件 PLA/PETG、层高 0.2 mm、填充 ≥20%；TPU 件 85A–95A、填充 15%–20%；支撑建议树状支撑。详见该目录 README。
-- **`0位支架.stp`** —— 独立 STEP 格式支架件。
 
 ### 02-PCB —— 电路板
 
@@ -100,9 +107,9 @@ MicroDuck-BoBoRedesign/
 
 | 组成 | 内容 | 入口 |
 |------|------|------|
-| `firmware/` | Rust workspace：`robotd`、`bobo`（语音）、`padd`、`console`、`configd`、`btd`、`mediad`、`tofd`、`updaterd` 等 | `firmware/console/start.cmd` / `start.command` |
+| `firmware/` | Rust workspace：`robotd`、`bobo`（语音）、`padd`、`netpadd`（UDP 手柄）、`console`、`configd`、`btd`、`mediad`、`tofd`、`updaterd` 等 | `firmware/console/start.cmd` / `start.command` |
 | `firmware/bobo/` | BoBo 语音客户端：OTA/WebSocket、说话时头部表情、STT 关键词 → 预设/模型动作 | 中控「BoBo 语音」面板；`[bobo]` 写在 `/etc/robot/robotd.toml` |
-| `console-apk/` | Flutter 手机中控：内嵌桌面 console + 蓝牙 HID 手柄（GameSir-Nova 2 Lite） | `console-apk/README.md` |
+| `console-apk/` | Flutter 手机中控：内嵌桌面 console、蓝牙 HID 手柄（GameSir-Nova 2 Lite）、「网上」UDP 手柄 | `console-apk/README.md` |
 | `tools/` | 本地编译脚本 | `tools/build-firmware.sh` |
 | `LICENSES/` | `Apache-2.0.txt`、`Personal-NonCommercial.txt` | — |
 

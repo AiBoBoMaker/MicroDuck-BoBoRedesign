@@ -83,6 +83,8 @@ pub struct Params {
     pub bobo: BoboParams,
     /// Which pad button runs which skill. `padd` reads this, not `robotd`.
     pub pad: PadParams,
+    /// The pad over UDP. `netpadd` and `padd --should-run` both read this.
+    pub netpad: NetpadParams,
     /// Posing the head from the pad's own IMU. `padd` reads this too.
     ///
     /// Named for what it is, in full, because `[head_imu]` is two sections up and is the IMU *in*
@@ -112,6 +114,30 @@ pub struct PadImuHeadControlParams {
     /// Head radians per pad radian. One is "the head turns as far as the pad did"; more makes a
     /// small wrist movement a large head movement. The head's own travel limit still applies.
     pub gain: f64,
+}
+
+/// A gamepad over UDP from a program on the LAN — `netpadd`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NetpadParams {
+    /// UDP is the pad source; `padd` stands down.
+    pub enabled: bool,
+    pub port: u16,
+    pub max_hz: u32,
+    pub stale_ms: u64,
+    pub timeout_ms: u64,
+}
+
+impl Default for NetpadParams {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 4210,
+            max_hz: 30,
+            stale_ms: 300,
+            timeout_ms: 1000,
+        }
+    }
 }
 
 impl Default for PadImuHeadControlParams {
@@ -1873,10 +1899,11 @@ impl Default for SafetyParams {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BusProtocol {
-    /// Backwards-compatible for existing XL330 installations. New HD1910 configs
-    /// explicitly choose Feetech; never auto-detect or fall back on a live bus.
-    #[default]
+    /// XL330 installations set `protocol = "dynamixel"` explicitly.
     Dynamixel,
+    /// HD1910 / R18 default. Missing `protocol` in robotd.toml used to stay
+    /// Dynamixel, so `--commissioning` exited before any servo scan.
+    #[default]
     Feetech,
 }
 
@@ -1887,7 +1914,9 @@ mod protocol_tests {
     fn explicit_feetech_does_not_select_dynamixel() {
         let p: Params = toml::from_str("[bus]\nprotocol = 'feetech'\n").unwrap();
         assert_eq!(p.bus.protocol, BusProtocol::Feetech);
-        assert_eq!(Bus::default().protocol, BusProtocol::Dynamixel);
+        assert_eq!(Bus::default().protocol, BusProtocol::Feetech);
+        let dxl: Params = toml::from_str("[bus]\nprotocol = 'dynamixel'\n").unwrap();
+        assert_eq!(dxl.bus.protocol, BusProtocol::Dynamixel);
         assert!(toml::from_str::<Params>("[bus]\nprotocol = 'auto'\n").is_err());
     }
     #[test]
@@ -2063,7 +2092,7 @@ pub struct UpdateGate {
 impl Default for Bus {
     fn default() -> Self {
         Self {
-            protocol: BusProtocol::Dynamixel,
+            protocol: BusProtocol::Feetech,
             feetech_calibration: None,
             port: "/dev/ttyS2".into(),
             fast_sync_read: true,
@@ -2127,6 +2156,8 @@ pub enum ParamsError {
         min: u32,
         max: u32,
     },
+    #[error("{path}: {reason}")]
+    Netpad { path: String, reason: String },
 }
 
 /// The band `media.bitrate` is accepted in, bits per second.
@@ -2213,6 +2244,31 @@ impl Params {
                 got: bitrate,
                 min: BITRATE_MIN,
                 max: BITRATE_MAX,
+            });
+        }
+        let np = &self.netpad;
+        if !(10..=100).contains(&np.max_hz) {
+            return Err(ParamsError::Netpad {
+                path: path.display().to_string(),
+                reason: format!("netpad.max_hz must be 10..=100, got {}", np.max_hz),
+            });
+        }
+        if np.stale_ms == 0 || np.stale_ms >= self.safety.deadman_ms {
+            return Err(ParamsError::Netpad {
+                path: path.display().to_string(),
+                reason: format!(
+                    "netpad.stale_ms ({}) must be below safety.deadman_ms ({})",
+                    np.stale_ms, self.safety.deadman_ms
+                ),
+            });
+        }
+        if np.timeout_ms < np.stale_ms {
+            return Err(ParamsError::Netpad {
+                path: path.display().to_string(),
+                reason: format!(
+                    "netpad.timeout_ms ({}) must be at least netpad.stale_ms ({})",
+                    np.timeout_ms, np.stale_ms
+                ),
             });
         }
         Ok(())

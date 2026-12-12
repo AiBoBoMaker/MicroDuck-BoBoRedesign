@@ -1,4 +1,42 @@
 // Presentation only. Keep upstream messages unchanged in JSON and recordings.
+export function busResponseProblem(value) {
+  const raw=String(value??'').trim();
+  const timeouts=[...raw.matchAll(/Feetech ID\s+(\d+)\s+response timeout(?:\s+port="[^"]*")?/gi)];
+  const missing=[...raw.matchAll(/missing IDs\s*\[([\d,\s]+)\]/gi)];
+  const last=timeouts.at(-1),list=missing.at(-1);
+  const ids=last?[Number(last[1])]:list?[...new Set(list[1].split(/[,\s]+/).filter(Boolean).map(Number))]:[];
+  if(!ids.length||ids.some(id=>!Number.isInteger(id)||id<1||id>250))return null;
+  const names=ids.map(id=>id===200?'IMU（ID 200）':`舵机（ID ${id}）`).join('、');
+  const check=ids.length===1&&ids[0]===200?'请检查 IMU 是否接入、供电和线序是否正确。':'请检查这些设备的供电、接线和编号是否正确。';
+  return {message:`${names}没有响应，机器人尚未准备好。${check}`,
+    rawError:raw.length<=600&&raw.split('\n').length<=3?raw:(last||list)[0]};
+}
+
+export function formatError(value,fallback='操作未完成，原始错误如下。') {
+  let raw=String(value?.message??value??'').trim();
+  if(!raw)return '';
+  const name=value?.name;
+  if(/^(?:NotAllowed|NotFound|NotReadable|Overconstrained|Security|Timeout|Abort)Error$/.test(name||'')&&!raw.includes(name))raw=name+': '+raw;
+  if(raw.includes('\n原始错误：'))return raw;
+  const busProblem=busResponseProblem(raw);
+  if(busProblem)return busProblem.message+'\n原始错误：'+raw;
+  const translated=messageZh(raw,'');
+  if(translated&&translated!==raw)return translated;
+  if(/[\u3400-\u9fff]/.test(raw)&&!/[A-Za-z]{3,}(?:[ \t]+[A-Za-z]{3,}){2}/.test(raw))return raw;
+  return (fallback||'操作未完成，原始错误如下。')+'\n原始错误：'+raw;
+}
+
+export function modeSwitchError(value, startup) {
+  const raw=String(value?.message??value??'').trim();
+  const row=Object.values(startup?.steps||{}).find(row=>row?.status==='failed')
+    ||Object.values(startup?.steps||{}).find(row=>row?.status==='waiting');
+  const issue=busResponseProblem(row?.detail)||busResponseProblem(raw);
+  if(issue)return `${issue.message}\n原始错误：${issue.rawError}\n完整服务报文请查看系统日志。`;
+  const message=formatError(raw);
+  if(message.length<=1600)return message;
+  return message.slice(0,1200)+'\n……\n完整服务报文请查看系统日志。';
+}
+
 export function messageZh(value, fallback='服务返回了异常，具体报文可在“查看 JSON”中查看。') {
   const raw=String(value??'').trim();
   if(!raw)return '';

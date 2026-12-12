@@ -192,6 +192,10 @@ struct Args {
     #[arg(long)]
     input_settings: Option<PathBuf>,
 
+    /// Exit 0 if Bluetooth `padd` should run (`[netpad] enabled` is off).
+    #[arg(long)]
+    should_run: bool,
+
     /// Where to serve the raw input tap: the pad's own event stream, for `robotctl monitor`.
     ///
     /// Read-only, and nothing on the driving path depends on it — if the socket cannot be created
@@ -587,6 +591,13 @@ fn config_mtime(path: &Path) -> Option<std::time::SystemTime> {
 
 fn main() -> std::process::ExitCode {
     let args = Args::parse();
+    if args.should_run {
+        return if pad_map::udp_selected(&args.config) {
+            std::process::ExitCode::from(1)
+        } else {
+            std::process::ExitCode::SUCCESS
+        };
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

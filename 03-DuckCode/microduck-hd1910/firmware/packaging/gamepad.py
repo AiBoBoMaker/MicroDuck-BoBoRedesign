@@ -17,6 +17,7 @@ FILES = {
 }
 MODULE = 'etc/modules-load.d/gamesir-xbox.conf'
 PAD_DROPIN = 'etc/systemd/system/padd.service.d/zzzz-r17-0151.conf'
+XBOXD_DROPIN = 'etc/systemd/system/gamesir-xboxd.service.d/zzzz-r17-ready.conf'
 BASE = Path('/opt/robot/feetech-ft5-r5')
 CONFIG = Path('/etc/robot/feetech-ft5/robotd.toml')
 LEGACY = ['etc/systemd/system/gamesir-n2lite-24g.service',
@@ -44,7 +45,15 @@ def replace_owned_file(source,target,mode):
         shutil.copy2(source,prepared)
         prepared.chmod(mode)
         os.replace(prepared,target)
-    finally:prepared.unlink(missing_ok=True)
+    finally:    prepared.unlink(missing_ok=True)
+
+def unlink_dropin(rel):
+    path=ROOT/rel
+    path.unlink(missing_ok=True)
+    parent=path.parent
+    try:
+        if parent.is_dir() and not any(parent.iterdir()):parent.rmdir()
+    except OSError:pass
 
 def install(bundle, deferred=False):
     # Mapping source and uinput descriptor are exactly R7; binary is precompiled.
@@ -60,11 +69,7 @@ def install(bundle, deferred=False):
     for name,rel in FILES.items():
         target=ROOT/rel
         replace_owned_file(source/name,target,0o755 if rel.startswith('usr/') else 0o644)
-    from configure import atomic_write
-    atomic_write(ROOT/'etc/systemd/system/gamesir-xboxd.service.d/zzzz-r17-ready.conf',
-                 '[Unit]\nAfter=robotd.service\n[Service]\nType=exec\nExecStart=\n'
-                 'ExecStart=/usr/bin/python3 '+str(BASE/'startup_gate.py')+' --timeout 60 --exec /usr/local/sbin/gamesir-xboxd\n'
-                 'Environment=PYTHONDONTWRITEBYTECODE=1\nRestartPreventExitStatus=78\n')
+    unlink_dropin(XBOXD_DROPIN)
     p=ROOT/MODULE;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('uinput\n')
     if not deferred:
         run('systemctl','daemon-reload')
@@ -91,7 +96,7 @@ def upgrade_client(deferred=False):
     if not SETTINGS_PATH.exists():save(**settings)
     dest=ROOT/PAD_DROPIN;dest.parent.mkdir(parents=True,exist_ok=True)
     from configure import atomic_write
-    atomic_write(dest,'[Service]\nExecStart=\nExecStart=/usr/bin/python3 '+str(BASE/'startup_gate.py')+' --timeout 60 --exec '+str(BASE/'padd')+' --socket /run/robotd.sock --config '+str(CONFIG)+' --max-head '+format(settings['head_rad'],'g')+' --input-settings '+str(SETTINGS_PATH)+'\nRuntimeDirectory=padd\nEnvironment=PYTHONDONTWRITEBYTECODE=1\nRestartPreventExitStatus=78\n')
+    atomic_write(dest,'[Service]\nExecStart=\nExecStart='+str(BASE/'padd')+' --socket /run/robotd.sock --config '+str(CONFIG)+' --max-head '+format(settings['head_rad'],'g')+' --input-settings '+str(SETTINGS_PATH)+'\nRuntimeDirectory=padd\n')
     if not deferred:
         run('systemctl','daemon-reload')
         run('systemctl','--no-reload','enable','padd.service')

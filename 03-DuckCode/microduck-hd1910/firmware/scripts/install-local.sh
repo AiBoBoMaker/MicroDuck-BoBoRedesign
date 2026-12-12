@@ -13,10 +13,15 @@
 # for Feetech 1 Mbps, aic3104-h616 audio + mixer. Do not load
 # sun50i-h616-disable-uart0.
 # Orange Pi Zero 3W (A733): free UART0, sunxi_dump CCU 160 MHz + uart0-160m
-# overlay. Do not load apb2-300m (that is H616).
+# overlay. Do not load apb2-300m (that is H616). IMX219 capture comes from
+# deploy/opi3w-camera: GStreamer 1.26, an ISP-aware v4l2src, and a mediad
+# that asks the sensor for NV12.
 #
 # Also installs ONNX Runtime 1.28.0 so policies can load (vendor tarball or
 # GitHub download). Service units are installed and enabled.
+# Brings up the BlueZ controller (wait for hci0, bluetoothctl power on).
+# A stuck "No default controller" is cleared by a reboot, not by restarting
+# bluetooth.service.
 
 set -eu
 
@@ -785,7 +790,171 @@ install_gamesir_bridge() {
         warn "gamesir-xboxd 未能立即启动（可在手柄连上后再 systemctl start）"
 }
 
+# bluetoothd has no controller until hci0 exists. On this radio that node shows
+# up about 73s after boot, when aic-bluetooth attaches it. Restarting
+# bluetooth.service while the kernel still holds hci0 leaves
+# "No default controller available" until a full reboot, so this only starts
+# the units and then uses `bluetoothctl power on`.
+ensure_bluetooth_controller() {
+    if ! command -v bluetoothctl >/dev/null 2>&1; then
+        warn "没有 bluetoothctl，跳过蓝牙控制器"
+        return 0
+    fi
+    if systemctl list-unit-files --no-legend aic-bluetooth.service 2>/dev/null | grep -q '^aic-bluetooth.service'; then
+        systemctl start aic-bluetooth.service >/dev/null 2>&1 || true
+    fi
+    if ! systemctl is-active --quiet bluetooth.service 2>/dev/null; then
+        systemctl start bluetooth.service >/dev/null 2>&1 || warn "bluetooth.service 没能启动"
+    fi
+    if [ ! -e /sys/class/bluetooth/hci0 ]; then
+        say "等待 hci0（无线电常在开机约 73 秒后出现，最多再等 90 秒）"
+        i=0
+        while [ "$i" -lt 90 ]; do
+            if [ -e /sys/class/bluetooth/hci0 ]; then
+                break
+            fi
+            i=$((i + 1))
+            sleep 1
+        done
+    fi
+    if [ ! -e /sys/class/bluetooth/hci0 ]; then
+        warn "90 秒内没有 hci0。不要 systemctl restart bluetooth。整机重启后再 bluetoothctl power on。"
+        NEED_REBOOT=1
+        return 0
+    fi
+    show=$(bluetoothctl show 2>&1 || true)
+    case "$show" in
+        *"No default controller"*)
+            warn "内核已有 hci0，但 bluetoothd 没有控制器。不要 systemctl restart bluetooth，整机重启才能清掉。"
+            NEED_REBOOT=1
+            return 0
+            ;;
+    esac
+    if printf '%s\n' "$show" | grep -q 'Powered: yes'; then
+        say "蓝牙控制器已打开"
+        return 0
+    fi
+    if bluetoothctl power on >/dev/null 2>&1; then
+        say "蓝牙控制器已 power on"
+        return 0
+    fi
+    warn "bluetoothctl power on 失败。若仍是 No default controller available，整机重启，不要重启 bluetooth 服务。"
+    NEED_REBOOT=1
+}
+
+# mediad links libgstwebrtc-1.0.so.0. Ubuntu/Debian do not install that library
+# with the base image, so the unit crash-loops with status 127 and nothing
+# listens on 8443.
+install_gstreamer_runtime() {
+    if ldconfig -p 2>/dev/null | grep -q 'libgstwebrtc-1.0.so.0'; then
+        say "libgstwebrtc 已在"
+        return 0
+    fi
+    say "安装 GStreamer（mediad 需要 libgstwebrtc，信令端口 8443）"
+    apt-get update -qq || true
+    apt-get install -y -qq \
+        gstreamer1.0-tools \
+        gstreamer1.0-plugins-base \
+        gstreamer1.0-plugins-good \
+        gstreamer1.0-plugins-bad \
+        gstreamer1.0-nice \
+        libnice10 \
+        gstreamer1.0-plugins-ugly \
+        v4l-utils \
+        || warn "GStreamer 没装全，mediad 仍可能因缺 libgstwebrtc 起不来"
+}
+
+# Stock jammy GStreamer cannot run this mediad's webrtcsink, and its v4l2src
+# neither sets V4L2_MODE_VIDEO nor starts the Allwinner ISP, so a session ends
+# as soon as the camera is asked for UYVY. The pack is built for this board.
+install_opi3w_camera() {
+    pack=""
+    for cand in \
+        "$DEPLOY/opi3w-camera/opi3w-camera.tar.gz" \
+        /tmp/opi3w-camera.tar.gz
+    do
+        if [ -f "$cand" ]; then
+            pack=$cand
+            break
+        fi
+    done
+    if [ -z "$pack" ]; then
+        warn "没有 opi3w-camera.tar.gz。8443 能听，但连接摄像头仍会马上结束会话。"
+        return 0
+    fi
+    say "安装全志 IMX219 采集（GStreamer 1.26、ISP、NV12）"
+    stage=$(mktemp -d)
+    tar -C "$stage" -xzf "$pack"
+    if [ ! -d "$stage/gst-1.26" ] || [ ! -f "$stage/mediad" ]; then
+        warn "$pack 里没有 gst-1.26 和 mediad"
+        rm -rf "$stage"
+        return 0
+    fi
+    rm -rf /opt/gst-1.26
+    mv "$stage/gst-1.26" /opt/gst-1.26
+    chmod -R a+rX /opt/gst-1.26
+    if [ -x "$BIN_DST/mediad" ] && [ ! -e "$BIN_DST/mediad.bak-uyvy" ]; then
+        cp -a "$BIN_DST/mediad" "$BIN_DST/mediad.bak-uyvy"
+    fi
+    install -m 755 "$stage/mediad" "$BIN_DST/mediad"
+    rm -rf "$stage"
+    mkdir -p /etc/systemd/system/mediad.service.d
+    cat > /etc/systemd/system/mediad.service.d/gst-1.26.conf <<'EOF'
+[Service]
+Environment=LD_LIBRARY_PATH=/opt/gst-1.26/lib
+Environment=GST_PLUGIN_PATH=/opt/gst-1.26/lib/gstreamer-1.0
+Environment=GST_PLUGIN_SYSTEM_PATH_1_0=/opt/gst-1.26/lib/gstreamer-1.0
+Environment=GST_PLUGIN_SCANNER=/opt/gst-1.26/libexec/gstreamer-1.0/gst-plugin-scanner
+Environment=XDG_CACHE_HOME=/tmp
+EOF
+    chmod 644 /etc/systemd/system/mediad.service.d/gst-1.26.conf
+    systemctl daemon-reload
+    say "已安装 /opt/gst-1.26 ，mediad 采集 NV12 并在出流前启动全志 ISP"
+}
+
+# PB2/PB3 are TWI0 and show up as /dev/i2c-0. tofd looks for /dev/i2c-pihat,
+# then the Radxa node /dev/i2c-3, so without this name it never opens the sensor.
+install_opi3w_tof_bus() {
+    rule=/etc/udev/rules.d/99-robot-i2c-pihat.rules
+    cat > "$rule" <<'EOF'
+SUBSYSTEM=="i2c-dev", KERNELS=="fe5c0000.i2c", SYMLINK+="i2c-pihat"
+SUBSYSTEM=="i2c-dev", ATTR{name}=="i2c-gpio-pihat", SYMLINK+="i2c-pihat"
+SUBSYSTEM=="i2c-dev", KERNELS=="2510000.twi", SYMLINK+="i2c-pihat"
+EOF
+    chmod 644 "$rule"
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --subsystem-match=i2c-dev 2>/dev/null || true
+    if [ -e /dev/i2c-pihat ]; then
+        say "测距总线 /dev/i2c-pihat → $(readlink -f /dev/i2c-pihat)"
+        systemctl try-restart tofd >/dev/null 2>&1 || true
+    else
+        warn "规则已写入，但还没有 /dev/i2c-pihat。确认 overlays=i2c0 并重启后再看。"
+    fi
+}
+
+# Orange Pi Zero 3W's stock DTB already marks sensor0 (imx219) okay. The
+# driver is vin_v4l2.ko + imx219.ko and nothing autoloads them, so /dev/video0
+# stays missing until these modules are requested.
+enable_opi3w_imx219() {
+    say "开机加载 IMX219（vin_v4l2、imx219）"
+    mkdir -p /etc/modules-load.d
+    cat > /etc/modules-load.d/microduck-imx219.conf <<'EOF'
+vin_v4l2
+imx219
+EOF
+    chmod 644 /etc/modules-load.d/microduck-imx219.conf
+    modprobe vin_v4l2 2>/dev/null || warn "现在没能加载 vin_v4l2，重启后再看 /dev/video0"
+    modprobe imx219 2>/dev/null || true
+    if [ -e /dev/video0 ]; then
+        say "摄像头节点 /dev/video0 已出现"
+    else
+        warn "模块已写入开机加载，但当前还没有 /dev/video0"
+    fi
+}
+
 install_pad_pairing_support() {
+    # Every board: a missing controller is not fixed by restarting bluetoothd.
+    ensure_bluetooth_controller
     # aic8800 (Radxa / Orange Pi Wi-Fi): a new bond fails while btd advertises.
     # Marker makes `robotctl pad pair` stop btd for the pairing window. Do not
     # force Privacy=device here — that breaks reconnect on boards that only need the pause.
@@ -1161,6 +1330,15 @@ esac
 install_binaries
 install_cli_path
 install_units
+install_gstreamer_runtime
+if [ "$BOARD" = orangepi3w ]; then
+    enable_opi3w_imx219
+    install_opi3w_camera
+    install_opi3w_tof_bus
+fi
+if [ -x "$BIN_DST/mediad" ]; then
+    systemctl restart mediad >/dev/null 2>&1 || warn "mediad 没能立即拉起，看 journalctl -u mediad"
+fi
 install_gamesir_bridge
 remove_r17_startup_gates
 install_pad_pairing_support
@@ -1200,6 +1378,7 @@ echo "手柄配对（盖世小鸡 Nova 2 Lite：Home+X 后 Home+截图快闪）�
 echo "  sudo robotctl pad pair"
 echo "  sudo robotctl pad status"
 if [ "$NEED_REBOOT" = 1 ]; then
-    echo "设备树、内核控制台或蓝牙 input.conf 改过，需要重启后才生效： sudo reboot"
+    echo "设备树、内核控制台、蓝牙 input.conf 或蓝牙控制器改过，需要整机重启后才生效： sudo reboot"
+    echo "若 bluetoothctl 仍是 No default controller available：不要 systemctl restart bluetooth。"
 fi
 

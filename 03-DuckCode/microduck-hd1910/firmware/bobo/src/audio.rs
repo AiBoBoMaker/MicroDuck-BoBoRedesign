@@ -168,10 +168,10 @@ impl Audio {
     }
 }
 
-/// Speaker level for the OPi codec, on the 0..=127 DAC scale the console uses: 75 ≈ 5 %,
-/// about −26 dB. **Temporary** — the voice path used to force full scale (127).
+/// Speaker level for the OPi codec, on the 0..=127 DAC scale the console uses: 123 ≈ 80 %,
+/// about −4 dB. **Temporary** — the voice path used to force full scale (127).
 #[cfg(target_os = "linux")]
-const OPI_PLAYBACK_VOLUME: &str = "75,75";
+const OPI_PLAYBACK_VOLUME: &str = "123,123";
 
 /// Set the speaker level on its own.
 ///

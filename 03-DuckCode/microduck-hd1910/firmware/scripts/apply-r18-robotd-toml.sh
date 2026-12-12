@@ -3,10 +3,14 @@
 # 写入：Feetech 标定路径、HD1910 策略、语音对话、LT/RT 叫声。
 # 并打开板载声卡：overlays=i2c0，user overlay aic3104。
 # 保留 uart0-160m。不启用 i2c1，不装 H616 的 aic3104 overlay。
-# 声卡设备树有改动时会重启整机；否则只重启 robotd。舵机会先卸力。
+# 声卡设备树有改动，或 bluetoothd 没有控制器时，会重启整机。
+# 没有控制器时不要 systemctl restart bluetooth，那会把 hci0 留在内核里。
+# 控制器在、只是没上电时，用 bluetoothctl power on。否则只重启 robotd。舵机会先卸力。
+# 另外安装 GStreamer（libgstwebrtc，mediad 的 8443），开机加载 IMX219，
+# 并装上全志摄像头包：GStreamer 1.26、会启动 ISP 的 v4l2src、采集 NV12 的 mediad。
 #
 # 在电脑上（把 IP 换成这只鸭子的）：
-#   scp apply-r18-robotd-toml.sh root@192.168.1.152:/tmp/
+#   scp apply-r18-robotd-toml.sh deploy/opi3w-camera/opi3w-camera.tar.gz root@192.168.1.152:/tmp/
 #   ssh root@192.168.1.152 "sed -i 's/\r$//' /tmp/apply-r18-robotd-toml.sh && sh /tmp/apply-r18-robotd-toml.sh"
 set -eu
 
@@ -346,13 +350,187 @@ print("CHANGED" if changed else "SAME")
 PY
 }
 
+# 系统自带的 GStreamer 既没有这块板要用的 webrtcsink，也不会在出流前启动全志 ISP。
+# 压缩包里是 GStreamer 1.26、带 ISP 的 v4l2src，以及改为采集 NV12 的 mediad。
+install_opi3w_camera() {
+    bin=/opt/robot/daemon/current/bin
+    here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+    pack=""
+    for cand in \
+        "$here/../deploy/opi3w-camera/opi3w-camera.tar.gz" \
+        "$here/opi3w-camera.tar.gz" \
+        /tmp/opi3w-camera.tar.gz \
+        /opt/microduck/firmware/deploy/opi3w-camera/opi3w-camera.tar.gz
+    do
+        if [ -f "$cand" ]; then
+            pack=$cand
+            break
+        fi
+    done
+    if [ -z "$pack" ]; then
+        echo "注意: 没有 opi3w-camera.tar.gz。8443 能听，但连接摄像头仍会马上结束会话。请把 deploy/opi3w-camera/opi3w-camera.tar.gz 和本脚本一起拷到板子上。" >&2
+        return 0
+    fi
+    echo "安装全志 IMX219 采集（GStreamer 1.26、ISP、NV12）"
+    stage=$(mktemp -d)
+    tar -C "$stage" -xzf "$pack"
+    if [ ! -d "$stage/gst-1.26" ] || [ ! -f "$stage/mediad" ]; then
+        echo "注意: $pack 里没有 gst-1.26 和 mediad" >&2
+        rm -rf "$stage"
+        return 0
+    fi
+    rm -rf /opt/gst-1.26
+    mv "$stage/gst-1.26" /opt/gst-1.26
+    chmod -R a+rX /opt/gst-1.26
+    if [ -x "$bin/mediad" ] && [ ! -e "$bin/mediad.bak-uyvy" ]; then
+        cp -a "$bin/mediad" "$bin/mediad.bak-uyvy"
+    fi
+    install -m 755 "$stage/mediad" "$bin/mediad"
+    rm -rf "$stage"
+    mkdir -p /etc/systemd/system/mediad.service.d
+    cat > /etc/systemd/system/mediad.service.d/gst-1.26.conf <<'EOF'
+[Service]
+Environment=LD_LIBRARY_PATH=/opt/gst-1.26/lib
+Environment=GST_PLUGIN_PATH=/opt/gst-1.26/lib/gstreamer-1.0
+Environment=GST_PLUGIN_SYSTEM_PATH_1_0=/opt/gst-1.26/lib/gstreamer-1.0
+Environment=GST_PLUGIN_SCANNER=/opt/gst-1.26/libexec/gstreamer-1.0/gst-plugin-scanner
+Environment=XDG_CACHE_HOME=/tmp
+EOF
+    chmod 644 /etc/systemd/system/mediad.service.d/gst-1.26.conf
+    systemctl daemon-reload
+    echo "已安装 /opt/gst-1.26 ，mediad 采集 NV12 并在出流前启动全志 ISP"
+}
+
+install_gstreamer_runtime() {
+    if ldconfig -p 2>/dev/null | grep -q 'libgstwebrtc-1.0.so.0'; then
+        echo "libgstwebrtc 已在"
+        return 0
+    fi
+    echo "安装 GStreamer（mediad 需要 libgstwebrtc，信令端口 8443）"
+    apt-get update -qq || true
+    apt-get install -y -qq \
+        gstreamer1.0-tools \
+        gstreamer1.0-plugins-base \
+        gstreamer1.0-plugins-good \
+        gstreamer1.0-plugins-bad \
+        gstreamer1.0-nice \
+        libnice10 \
+        gstreamer1.0-plugins-ugly \
+        v4l-utils \
+        || echo "注意: GStreamer 没装全，mediad 仍可能因缺 libgstwebrtc 起不来" >&2
+}
+
+enable_opi3w_imx219() {
+    echo "开机加载 IMX219（vin_v4l2、imx219）"
+    mkdir -p /etc/modules-load.d
+    cat > /etc/modules-load.d/microduck-imx219.conf <<'EOF'
+vin_v4l2
+imx219
+EOF
+    chmod 644 /etc/modules-load.d/microduck-imx219.conf
+    modprobe vin_v4l2 2>/dev/null || echo "注意: 现在没能加载 vin_v4l2，重启后再看 /dev/video0" >&2
+    modprobe imx219 2>/dev/null || true
+    if [ -e /dev/video0 ]; then
+        echo "摄像头节点 /dev/video0 已出现"
+    else
+        echo "注意: 模块已写入开机加载，但当前还没有 /dev/video0" >&2
+    fi
+}
+
+install_opi3w_tof_bus() {
+    rule=/etc/udev/rules.d/99-robot-i2c-pihat.rules
+    cat > "$rule" <<'EOF'
+SUBSYSTEM=="i2c-dev", KERNELS=="fe5c0000.i2c", SYMLINK+="i2c-pihat"
+SUBSYSTEM=="i2c-dev", ATTR{name}=="i2c-gpio-pihat", SYMLINK+="i2c-pihat"
+SUBSYSTEM=="i2c-dev", KERNELS=="2510000.twi", SYMLINK+="i2c-pihat"
+EOF
+    chmod 644 "$rule"
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --subsystem-match=i2c-dev 2>/dev/null || true
+    if [ -e /dev/i2c-pihat ]; then
+        echo "测距总线 /dev/i2c-pihat → $(readlink -f /dev/i2c-pihat)"
+        systemctl try-restart tofd >/dev/null 2>&1 || true
+    else
+        echo "注意: 规则已写入，但还没有 /dev/i2c-pihat。确认 overlays=i2c0 并重启后再看。" >&2
+    fi
+}
+
+install_gstreamer_runtime
+enable_opi3w_imx219
+install_opi3w_camera
+install_opi3w_tof_bus
+if [ -x /opt/robot/daemon/current/bin/mediad ]; then
+    systemctl restart mediad >/dev/null 2>&1 || echo "注意: mediad 没能立即拉起，看 journalctl -u mediad" >&2
+fi
+
 audio_state=$(enable_board_audio | tail -n 1 || true)
 
-if [ "$audio_state" = CHANGED ]; then
-    echo "声卡设备树已写入。正在重启，SSH 会断开。起来后 aplay -l 应能看到 aic3104。"
+# Same rule as install-local.sh: hci0 is late, and restarting bluetooth.service
+# while the kernel holds it leaves "No default controller available" until reboot.
+NEED_REBOOT=0
+say() { printf '==> %s\n' "$*"; }
+warn() { printf '注意: %s\n' "$*" >&2; }
+ensure_bluetooth_controller() {
+    if ! command -v bluetoothctl >/dev/null 2>&1; then
+        warn "没有 bluetoothctl，跳过蓝牙控制器"
+        return 0
+    fi
+    if systemctl list-unit-files --no-legend aic-bluetooth.service 2>/dev/null | grep -q '^aic-bluetooth.service'; then
+        systemctl start aic-bluetooth.service >/dev/null 2>&1 || true
+    fi
+    if ! systemctl is-active --quiet bluetooth.service 2>/dev/null; then
+        systemctl start bluetooth.service >/dev/null 2>&1 || warn "bluetooth.service 没能启动"
+    fi
+    if [ ! -e /sys/class/bluetooth/hci0 ]; then
+        say "等待 hci0（无线电常在开机约 73 秒后出现，最多再等 90 秒）"
+        i=0
+        while [ "$i" -lt 90 ]; do
+            if [ -e /sys/class/bluetooth/hci0 ]; then
+                break
+            fi
+            i=$((i + 1))
+            sleep 1
+        done
+    fi
+    if [ ! -e /sys/class/bluetooth/hci0 ]; then
+        warn "90 秒内没有 hci0。不要 systemctl restart bluetooth。整机重启后再 bluetoothctl power on。"
+        NEED_REBOOT=1
+        return 0
+    fi
+    show=$(bluetoothctl show 2>&1 || true)
+    case "$show" in
+        *"No default controller"*)
+            warn "内核已有 hci0，但 bluetoothd 没有控制器。不要 systemctl restart bluetooth，整机重启才能清掉。"
+            NEED_REBOOT=1
+            return 0
+            ;;
+    esac
+    if printf '%s\n' "$show" | grep -q 'Powered: yes'; then
+        say "蓝牙控制器已打开"
+        return 0
+    fi
+    if bluetoothctl power on >/dev/null 2>&1; then
+        say "蓝牙控制器已 power on"
+        return 0
+    fi
+    warn "bluetoothctl power on 失败。若仍是 No default controller available，整机重启，不要重启 bluetooth 服务。"
+    NEED_REBOOT=1
+}
+
+if [ "$audio_state" != CHANGED ]; then
+    ensure_bluetooth_controller
+fi
+
+if [ "$audio_state" = CHANGED ] || [ "$NEED_REBOOT" = 1 ]; then
+    if [ "$audio_state" = CHANGED ]; then
+        echo "声卡设备树已写入。正在重启，SSH 会断开。起来后 aplay -l 应能看到 aic3104。"
+    else
+        echo "蓝牙控制器要整机重启才回得来。正在重启，SSH 会断开。起来后再 bluetoothctl power on。"
+    fi
+    echo "不要 systemctl restart bluetooth。"
     reboot
     exit 0
 fi
 
 systemctl restart robotd
-echo "已写 $CONFIG 。声卡配置没有新改动，只重启了 robotd。舵机会先卸力，摆稳后再让它站起来。"
+echo "已写 $CONFIG 。声卡和蓝牙控制器都不用整机重启，只重启了 robotd。舵机会先卸力，摆稳后再让它站起来。"

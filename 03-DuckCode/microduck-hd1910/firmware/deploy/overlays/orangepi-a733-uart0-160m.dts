@@ -1,0 +1,22 @@
+/dts-v1/;
+/plugin/;
+
+/*
+ * Orange Pi Zero 3W (Allwinner A733 / sun60iw2): tell uart-ng that UART0
+ * runs at 160 MHz. Pair with deploy/orangepi-a733-apb-uart-160m.sh, which
+ * programs CCU 0x02002538 to pll-peri0-480m / 3.
+ *
+ * Vendor images often still identify as orangepi-4-pro; list both.
+ * Do not use orangepi-h616-apb2-300m.dtbo on this SoC.
+ */
+
+/ {
+	compatible = "xunlong,orangepi-zero3w", "xunlong,orangepi-4-pro", "arm,sun60iw2p1";
+
+	fragment@0 {
+		target-path = "/soc@3000000/uart@2500000";
+		__overlay__ {
+			clock-frequency = <160000000>;
+		};
+	};
+};

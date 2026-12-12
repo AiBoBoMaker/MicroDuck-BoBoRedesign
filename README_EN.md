@@ -31,6 +31,14 @@ The shell models, HAT driver board, IMU module, and firmware versions come from 
 
 > **Status:** The HD-1910-C001 shell has been printed and assembled. The published system firmware is **BoBoMaker** for the **Orange Pi Zero 3W**. The firmware identity is still official 0.15.1 · control.43 · API40. The console version is R17 V167 (1.0.167); the board install pack is named R18. The system image is on Baidu Pan “[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)” (code `8arm`). The console package is `03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip`. The training package is `04-TrainCode/Microduck-Training-Studio.zip` (R1.5.27). With no saved home Wi-Fi, boot opens hotspot **Microduck** / **12345678** at http://10.42.0.1:8088.
 
+## Recent changes
+
+- **Four console entries.** The top bar switches among hardware test, servo numbering, debug, and run. Hardware test and numbering stop `robotd` and use the board's servo UART. The test shows IMU attitude, microphone level, and the speaker quack. Numbering scans that bus, writes IDs, swaps two servos when the target ID is taken, and can store the current position of one servo as 2048. A separate Feetech URT board is not required.
+- **Phone.** The APK “Network” page sends official gamepad state to `netpadd` on the duck over UDP. It does not run at the same time as the Bluetooth GameSir page. The talk button still sends R3. The duck can also run `firmware/console/mobile_web.py`; a phone browser opens `http://<duck-ip>:8091/`. The AI tab on that page is not connected to the voice service yet.
+- **Orange Pi Zero 3W (A733).** The servo bus is still UART0 `/dev/ttyS0` at 1 Mbps. The install script selects this board from the device tree, sets the APB UART clock to 160 MHz at boot, then sets `baud_base` to 10000000. Do not reuse the Zero 2W `apb2-300m` overlay. If the sound-card device tree changes, or Bluetooth has no controller, the script reboots the board. Do not `systemctl restart bluetooth` when the controller is missing.
+- **Seeing which servos answer on Windows.** Run `03-DuckCode/microduck-hd1910/firmware/tools/feetech_bus_scan.py`. It asks IDs 0–253 through the USB servo board and leaves the result in a window. It does not move a servo. On the duck itself, use `firmware/tools/bus_monitor.py --scan` after stopping `robotd`.
+- **Shell.** The face is now the IMX219 camera version, `脸-IMX219.stl`. The body set adds a banana-shaped PCB latch and a battery back plate for a 1.6 mm Hub. The older HD-1910 STL set and the repo-root `0位支架.stp` are no longer in the repository.
+
 ## Goals
 
 - **Printable replica** — split the injection-molded shell into printable parts with adjusted tolerances and reinforced load paths
@@ -59,7 +67,7 @@ MicroDuck-BoBoRedesign/
 
 | Directory | Contents | Start here |
 |-----------|----------|------------|
-| `01-3DPrint` | Two shell sets: `01-XL330-M288-T/` (original servo) and `02-HD-1910-C001/` (Feetech servo); plus `0位支架.stp` | `01-3DPrint/02-HD-1910-C001/README.md` |
+| `01-3DPrint` | Two shell sets: `01-XL330-M288-T/` (original servo) and `02-HD-1910-C001/` (Feetech servo) | `01-3DPrint/02-HD-1910-C001/README.md` |
 | `02-PCB` | `01-IMU/` (IMU board project and firmware), `02-HAT/` (HAT driver board project), `03-HUB/` (servo Hub power board v2) | `02-PCB/01-IMU/README.md`, `02-PCB/02-HAT/README.md`, `02-PCB/03-HUB/README.md` |
 | `03-DuckCode` | `microduck-hd1910/`: Rust robot firmware, Python robot console, licenses | `03-DuckCode/microduck-hd1910/README.en.md` |
 | `04-TrainCode` | `training-console/`: Python training console (R1.5.27) | `04-TrainCode/training-console/README.en.md` |
@@ -75,10 +83,9 @@ The models are split by servo type, and **the two sets are not interchangeable**
 
 - **`01-XL330-M288-T/`** — STLs for the original Dynamixel XL330-M288-T. Filenames carry quantities (e.g. `左脚x1.stl`, `大腿固定件x2.stl`, `舵盘x4.stl`); 28 STL files in total. `CHANGELOG.md` records the assembly and structural changes dated 2026-09-19.
 - **`02-HD-1910-C001/`** — STLs for the Feetech HD-1910-C001, the current validated variant.
-  - `stl模型/`: latest models grouped by color/material — `TPU部分/` (feet soles, pulleys), `支撑部分/`, `橙色部分/`, `躯体部分/`, `黑色部分/`;
-  - `老版/`: earlier models kept for reference, including `摆盘文件.3mf`.
+  - `stl模型/`: models grouped by color/material — `TPU部分/` (feet soles, pulleys), `支撑部分/`, `橙色部分/`, `躯体部分/`, `黑色部分/`;
+  - `支撑部分/脸-IMX219.stl` is the IMX219 camera face. `躯体部分/banana_pcb_locker_香蕉形PCB锁扣.stl` is the banana-shaped PCB latch. `躯体部分/电池背板-香蕉板加强-支持1.6mmHUB.stl` is the battery back plate for a 1.6 mm Hub;
   - Printing: shell parts in PLA/PETG, 0.2 mm layers, ≥20% infill; TPU parts 85A–95A, 15%–20% infill; tree supports recommended. See that directory's README for details.
-- **`0位支架.stp`** — standalone STEP bracket.
 
 ### 02-PCB — Circuit Boards
 
@@ -184,7 +191,7 @@ Holds the standalone Python training console `training-console/` (Microduck Trai
 
 - The shell is tied to the servo type: `01-XL330-M288-T` with XL330, `02-HD-1910-C001` with HD-1910-C001.
 - The HAT is a Radxa ZERO 3W expansion board handling the servo bus and power. The Hub merges four servo buses into one connection to the HAT and uses bulk capacitance to hold the supply up. The IMU sits on the same bus and is read as a bus device (both imu_to_dxl and imu_to_feetech adaptations are included).
-- Firmware runs on the ZERO 3W. The consoles are operator interfaces running on a computer or phone and connect over SSH; they do not drive servos directly.
+- Firmware runs on the Orange Pi Zero 3W. The consoles are operator interfaces running on a computer or phone and connect over SSH; they do not drive servos directly.
 - The training console produces policy models; after deployment into `policies/`, `robotd` loads them.
 - `06-tools` supports assembly and calibration (servo ID, zero position, limits) and serial driver installation.
 

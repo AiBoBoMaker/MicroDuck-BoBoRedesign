@@ -129,22 +129,22 @@ body.bobo .side-tools .icon-button{
   position:static;
 }
 .bobo-tabs-line{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex:none}
-.bobo-tabs{display:flex;gap:8px;flex:none}
+.bobo-tabs{display:flex;gap:6px;flex:none;flex-wrap:wrap}
 .bobo-tabs button,.bobo-stop{
   box-sizing:border-box;
   display:inline-flex;
   align-items:center;
   justify-content:center;
   min-height:44px;
-  padding:8px 18px;
+  padding:8px 14px;
   border:2px solid #141414;
   font-weight:900;
-  font-size:17px;
+  font-size:16px;
   line-height:1.2;
 }
 .bobo-tabs button{
   position:relative;
-  min-width:72px;
+  min-width:64px;
   border-radius:12px;
   background:#f7f7f7;
   color:#141414;
@@ -253,7 +253,7 @@ body.ui-simple.simple-run #service-workbench-stack,
 body.ui-simple.simple-run #service-inspection,
 body.ui-simple.simple-run nav a[href="#service-editor"]{display:none!important}
 body.ui-simple.simple-run #service-joint-row{display:grid!important;grid-template-columns:minmax(0,1fr)!important}
-body.ui-expert #servo-bay{display:none!important}
+body.ui-expert #servo-bay{display:block}
 body.ui-simple #service-inspection> .panel-head h2{font-size:0}
 body.ui-simple #service-inspection> .panel-head h2::after{
   content:"舵机工作状态";
@@ -271,7 +271,17 @@ body.ui-simple #diagnostics>.panel{height:auto;min-height:460px;max-height:760px
 @media(max-width:1100px){
   body.ui-simple #diagnostics{grid-template-columns:1fr!important}
   .bobo-tabs-row{padding:8px 10px}
-  .bobo-tabs-line{flex-wrap:nowrap}
+  .bobo-tabs-line{flex-wrap:wrap}
+}
+@media(max-width:700px){
+  .bobo-tabs{gap:4px}
+  .bobo-tabs button,.bobo-stop{
+    min-height:36px;
+    padding:6px 8px;
+    font-size:13px;
+  }
+  .bobo-tabs button{min-width:0;flex:1 1 auto}
+  .bobo-stop{margin-left:0}
 }
 
 .servo-bay{padding:8px 8px 14px}

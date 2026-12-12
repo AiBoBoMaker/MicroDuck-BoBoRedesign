@@ -47,6 +47,7 @@ serialport = { version = "4.8", default-features = false }
 # The body IMU on I²C (`lsm6`). Linux-only: the bus is `/dev/i2c-*`.
 [target.'cfg(target_os = "linux")'.dependencies]
 i2cdev = "0.6"
+libc = "0.2"
 
 [dev-dependencies]
 serde_json.workspace = true

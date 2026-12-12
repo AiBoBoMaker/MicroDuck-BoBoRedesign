@@ -9,7 +9,9 @@
 use std::time::Duration;
 
 /// Hard per-axis head offset (rad) for emotion expression. Console amp cannot exceed this.
-pub const EXPRESSION_OFFSET_LIMIT: f64 = 0.18;
+/// About ±26°. The left-right talking sway is designed near ±0.28 rad and must not be
+/// clipped back to a twitch.
+pub const EXPRESSION_OFFSET_LIMIT: f64 = 0.45;
 
 /// Max `expression_amp` scale (`1.0` = designed amplitudes). Higher only saturates the limit sooner.
 pub const EXPRESSION_AMP_MAX: f64 = 2.0;
@@ -96,8 +98,8 @@ pub fn head_offsets(emotion: Emotion, seed: u32, elapsed: Duration, amp: f64) ->
         return [0.0; 4];
     }
     let t = elapsed.as_secs_f64();
-    let tilt_yaw = 0.055 * amp * signed(seed, 1);
-    let tilt_roll = 0.075 * amp * signed(seed, 2);
+    let tilt_yaw = 0.22 * amp * signed(seed, 1);
+    let tilt_roll = 0.16 * amp * signed(seed, 2);
 
     let mut pose = match emotion {
         Emotion::Happy => [
@@ -109,13 +111,13 @@ pub fn head_offsets(emotion: Emotion, seed: u32, elapsed: Duration, amp: f64) ->
         Emotion::Angry => [
             0.02 * amp,
             0.035 * amp, // slight lean-in
-            0.02 * amp * signed(seed, 3),
+            0.14 * amp * signed(seed, 3),
             0.0,
         ],
         Emotion::Sad => [
             0.04 * amp,
             0.10 * amp, // look down
-            0.02 * amp * signed(seed, 4),
+            0.12 * amp * signed(seed, 4),
             0.0,
         ],
         Emotion::Surprised => [
@@ -125,9 +127,10 @@ pub fn head_offsets(emotion: Emotion, seed: u32, elapsed: Duration, amp: f64) ->
             0.0,
         ],
         Emotion::Thinking | Emotion::Neutral => {
-            // Slow, tiny yaw drift — almost still.
-            let drift = 0.025 * amp * (t * 0.35 + seed as f64 * 0.01).sin();
-            [0.0, 0.01 * amp, drift, 0.0]
+            // Left-right sway while a sentence plays. ~±16° at amp 1, a couple of
+            // turns per sentence — the old ±1.4° drift was not visible as a shake.
+            let drift = 0.28 * amp * (t * 2.6 + seed as f64 * 0.17).sin();
+            [0.0, 0.04 * amp, drift, 0.0]
         }
     };
 
@@ -209,6 +212,19 @@ mod tests {
         assert!(
             happy[2].abs() > 0.02 || happy[3].abs() > 0.02,
             "happy tilts yaw/roll: {happy:?}"
+        );
+    }
+
+    #[test]
+    fn neutral_sway_is_a_visible_left_right() {
+        let mut peak = 0.0f64;
+        for ms in (0..4000).step_by(40) {
+            let pose = head_offsets(Emotion::Neutral, 1, Duration::from_millis(ms), 1.0);
+            peak = peak.max(pose[2].abs());
+        }
+        assert!(
+            peak > 0.2,
+            "talking yaw should read as a shake, peak {peak}"
         );
     }
 

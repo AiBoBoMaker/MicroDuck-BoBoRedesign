@@ -194,7 +194,16 @@ impl Bus {
         let builder = serialport::new(path, BAUD).timeout(Duration::from_millis(2));
         #[cfg(unix)]
         let port: Box<dyn serialport::SerialPort> = {
+            #[cfg(target_os = "linux")]
+            crate::linux_uart::prepare_feetech_tty_s0_before_open(path);
             let mut tty = builder.open_native().map_err(|e| error(e.to_string()))?;
+            #[cfg(target_os = "linux")]
+            {
+                use serialport::SerialPort;
+                use std::os::unix::io::AsRawFd;
+                tty.set_baud_rate(BAUD).map_err(|e| error(e.to_string()))?;
+                crate::linux_uart::prepare_feetech_tty_s0(path, tty.as_raw_fd());
+            }
             tty.set_exclusive(true).map_err(|e| error(e.to_string()))?;
             Box::new(tty)
         };

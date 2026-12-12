@@ -415,7 +415,7 @@ class _VoiceButtonState extends State<VoiceButton> {
               ),
             ),
             Text(
-              active ? '已接通 · 再点挂断' : 'R3 · 接通后再按挂断',
+              active ? '已接通 · 再点回待机' : 'R3 · 嘀嘀听讲，再按待机',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

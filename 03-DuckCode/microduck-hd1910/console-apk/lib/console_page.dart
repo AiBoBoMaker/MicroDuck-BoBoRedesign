@@ -10,6 +10,18 @@ import 'theme.dart';
 
 const _chromeWatch = '''
 (() => {
+  if (!document.getElementById('apk-phone-css')) {
+    const style = document.createElement('style');
+    style.id = 'apk-phone-css';
+    style.textContent = `
+      @media (max-width: 880px) {
+        .bobo-tabs-line { flex-wrap: wrap; }
+        .bobo-tabs button, .bobo-stop { min-height: 36px; padding: 6px 8px; font-size: 13px; }
+        .bobo-tabs button { min-width: 0; flex: 1 1 auto; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
   const send = () => {
     try {
       BoboChrome.postMessage(JSON.stringify({

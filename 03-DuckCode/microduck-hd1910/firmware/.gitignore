@@ -29,6 +29,9 @@ __pycache__/
 # does not, and it is the same accident `__pycache__` above was added for.
 .venv/
 
+# Vendor U-Boot clone (patch lives in patches/).
+/_upstream-uboot/
+
 # Recreated from the verified firmware archive by prepare-V167.py.
 /packaging/mediad
 /packaging/models/1c94934c6421ec72ed48079cea749668/export-data.zip

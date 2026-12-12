@@ -131,6 +131,8 @@ class Connection:
         self.ssh_authenticated = False
         self.ssh_error = ''
         self.store.connection_paused.set()
+        workspace = getattr(self.store, 'workspace', None)
+        if workspace: workspace.disconnect()
         self.stop.set()
         self.store.install_handoff.wake()
         hub = getattr(self.store, 'raw_hub', None)

@@ -1,0 +1,175 @@
+/dts-v1/;
+/plugin/;
+
+/*
+ * TLV320AIC3104 on the robot HAT — Orange Pi Zero 3W (A733 / sun60iw2).
+ *
+ * I2C is already opened by the official i2c0 overlay (header pins 3/5,
+ * PB3/PB2, codec at 0x18). This overlay adds the I2S pins and the sound card.
+ *
+ * Header, from the HAT net names and the Zero 3W ball map:
+ *   pin 12  PB5  I2S0 BCLK   GPIO18_PCM_CLK
+ *   pin 35  PB6  I2S0 LRCK   GPIO19_PCM_FS
+ *   pin 40  PB7  I2S0 DOUT   GPIO21_PCM_DOUT  (SoC -> codec DIN)
+ *   pin 38  PB8  I2S0 DIN    GPIO20_PCM_DIN   (codec DOUT -> SoC)
+ *   pin 7   PB4  I2S0 MCLK   AUDIO_MCLK
+ *
+ * Do not also enable i2c1: pins 38 and 40 are this I2S data pair.
+ * Card name is "aic3104", so the device is plughw:aic3104.
+ */
+
+/ {
+	compatible = "xunlong,orangepi-zero3w", "xunlong,orangepi-4-pro", "arm,sun60iw2p1";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			reg_aic_3v3: regulator-aic-3v3 {
+				compatible = "regulator-fixed";
+				regulator-name = "aic3104-3v3";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+
+			reg_aic_1v8: regulator-aic-1v8 {
+				compatible = "regulator-fixed";
+				regulator-name = "aic3104-1v8";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+			};
+
+			aic3104_mclk: aic3104-mclk {
+				compatible = "fixed-clock";
+				#clock-cells = <0>;
+				clock-frequency = <12288000>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&twi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			aic3104_codec: codec@18 {
+				compatible = "ti,tlv320aic3104";
+				reg = <0x18>;
+				#sound-dai-cells = <0>;
+				AVDD-supply = <&reg_aic_3v3>;
+				DRVDD-supply = <&reg_aic_3v3>;
+				IOVDD-supply = <&reg_aic_3v3>;
+				DVDD-supply = <&reg_aic_1v8>;
+				clocks = <&aic3104_mclk>;
+				clock-names = "mclk";
+				/* 1 = 2.0 V mic bias. The HAT mic is on MIC2R. */
+				ai3x-micbias-vg = <1>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@2 {
+		target = <&pio>;
+		__overlay__ {
+			aic3104_i2s0_mclk: aic3104-i2s0-mclk {
+				pins = "PB4";
+				function = "i2s0_mclk";
+				drive-strength = <0x14>;
+				bias-disable;
+			};
+
+			aic3104_i2s0_bclk: aic3104-i2s0-bclk {
+				pins = "PB5";
+				function = "i2s0_bclk";
+				drive-strength = <0x14>;
+				bias-disable;
+			};
+
+			aic3104_i2s0_lrck: aic3104-i2s0-lrck {
+				pins = "PB6";
+				function = "i2s0_lrck";
+				drive-strength = <0x14>;
+				bias-disable;
+			};
+
+			aic3104_i2s0_dout: aic3104-i2s0-dout {
+				pins = "PB7";
+				function = "i2s0_dout0";
+				drive-strength = <0x14>;
+				bias-disable;
+			};
+
+			aic3104_i2s0_din: aic3104-i2s0-din {
+				pins = "PB8";
+				function = "i2s0_din0";
+				drive-strength = <0x14>;
+				bias-pull-down;
+			};
+
+			aic3104_i2s0_sleep: aic3104-i2s0-sleep {
+				pins = "PB4", "PB5", "PB6", "PB7", "PB8";
+				function = "io_disabled";
+				drive-strength = <0x14>;
+				bias-disable;
+			};
+		};
+	};
+
+	fragment@3 {
+		target = <&i2s0_plat>;
+		__overlay__ {
+			tdm-num = <0>;
+			tx-pin = <0>;
+			rx-pin = <0>;
+			tx-hub-en;
+			rx-sync-en;
+			pinctrl-used;
+			pinctrl-names = "default", "sleep";
+			pinctrl-0 = <&aic3104_i2s0_mclk
+				     &aic3104_i2s0_bclk
+				     &aic3104_i2s0_lrck
+				     &aic3104_i2s0_dout
+				     &aic3104_i2s0_din>;
+			pinctrl-1 = <&aic3104_i2s0_sleep>;
+			status = "okay";
+		};
+	};
+
+	fragment@4 {
+		target = <&i2s0_mach>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@5 {
+		target-path = "/soc@3000000";
+		__overlay__ {
+			aic3104_mach: aic3104-mach {
+				compatible = "allwinner,sunxi-snd-mach";
+				soundcard-mach,name = "aic3104";
+				soundcard-mach,format = "i2s";
+				soundcard-mach,frame-master = <&aic3104_cpu>;
+				soundcard-mach,bitclock-master = <&aic3104_cpu>;
+				soundcard-mach,slot-num = <2>;
+				soundcard-mach,slot-width = <32>;
+				status = "okay";
+
+				aic3104_cpu: soundcard-mach,cpu {
+					sound-dai = <&i2s0_plat>;
+					soundcard-mach,pll-fs = <4>;
+					/* MCLK = 256 * sample rate. The TLV320 refuses hw_params
+					 * when this stays 0. */
+					soundcard-mach,mclk-fs = <256>;
+				};
+
+				soundcard-mach,codec {
+					sound-dai = <&aic3104_codec>;
+				};
+			};
+		};
+	};
+};

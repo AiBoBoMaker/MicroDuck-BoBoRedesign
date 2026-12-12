@@ -37,6 +37,7 @@ After=bluetooth.service
 
 [Service]
 Type=exec
+ExecCondition=/bin/sh -c '[ ! -x /opt/robot/daemon/current/bin/netpadd ] || exec /opt/robot/daemon/current/bin/padd --should-run'
 ExecStart=/opt/robot/daemon/current/bin/padd
 
 # Unprivileged, and this one is not a hardening choice — it is the point of the process. `padd` has

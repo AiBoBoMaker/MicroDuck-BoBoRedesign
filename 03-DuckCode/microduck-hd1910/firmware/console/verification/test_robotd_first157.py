@@ -79,6 +79,10 @@ class GateTests(unittest.TestCase):
   with patch.object(sys,'argv',['startup_gate.py','--exec','/opt/padd']),patch.object(gate,'wait_local',side_effect=gate.StartupFailure('IMU failure')),patch.object(os,'execv') as execute,redirect_stderr(io.StringIO()) as error:
    self.assertEqual(gate.main(),78)
   execute.assert_not_called();self.assertIn('IMU failure',error.getvalue())
+ def test_boot_timeout_returns_tempfail_so_systemd_may_restart(self):
+  with patch.object(sys,'argv',['startup_gate.py','--exec','/opt/padd']),patch.object(gate,'wait_local',side_effect=TimeoutError('robotd 启动等待超时')),patch.object(os,'execv') as execute,redirect_stderr(io.StringIO()) as error:
+   self.assertEqual(gate.main(),75)
+  execute.assert_not_called();self.assertIn('启动等待超时',error.getvalue())
 
 class WorkflowTests(unittest.TestCase):
  def test_install_readiness_releases_data_before_optional_setup_without_losing_startup(self):
@@ -133,15 +137,18 @@ class WorkflowTests(unittest.TestCase):
   self.assertEqual(transport.manage.call_count,1);self.assertEqual(len(answers),2)
   store.ingest({'channel':'robotd_stream','data':{'status':'waiting'}});service.connection()
   self.assertEqual(transport.manage.call_count,2)
- def test_installed_boot_units_wait_without_pulling_in_or_restarting_robotd(self):
+ def test_installed_boot_units_do_not_wrap_padd_in_startup_gate(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp);base=Path(gamepad.__file__).parent
+   xboxd=root/gamepad.XBOXD_DROPIN;xboxd.parent.mkdir(parents=True);xboxd.write_text('[Service]\nRestartPreventExitStatus=78\n')
    with patch.object(gamepad,'ROOT',root),patch.object(gamepad,'BASE',base),patch.object(gamepad,'load',return_value={'mouth_percent':100,'head_rad':1.0}),patch.object(gamepad,'save'),patch.object(gamepad,'SETTINGS_PATH',root/'settings.json'),patch.object(gamepad,'run'),redirect_stdout(io.StringIO()):
     gamepad.install(base,deferred=True);gamepad.upgrade_client(deferred=True)
-   paths=[root/'etc/systemd/system/gamesir-xboxd.service.d/zzzz-r17-ready.conf',root/gamepad.PAD_DROPIN]
-   for path in paths:
-    text=path.read_text();self.assertIn('startup_gate.py --timeout 60 --exec',text)
-    self.assertIn('RestartPreventExitStatus=78',text);self.assertNotIn('Wants=robotd',text);self.assertNotIn('Requires=robotd',text)
+   self.assertFalse(xboxd.exists())
+   text=(root/gamepad.PAD_DROPIN).read_text()
+   self.assertIn(str(base/'padd')+' --socket /run/robotd.sock',text)
+   self.assertNotIn('startup_gate.py',text)
+   self.assertNotIn('RestartPreventExitStatus',text)
+   self.assertNotIn('Wants=robotd',text);self.assertNotIn('Requires=robotd',text)
  def test_packaging_and_console_use_identical_event_validation(self):
   root=Path(__file__).resolve().parents[2]
   self.assertEqual((root/'console/startup_gate.py').read_bytes(),(root/'packaging/startup_gate.py').read_bytes())

@@ -477,7 +477,7 @@ pub const REGISTRY: &[Entry] = &[
     entry(
         "bobo.expression_amp",
         Kind::Float,
-        "Head expression amplitude scale (1.0 = designed; 0 = off; max 2.0, clamped per-axis to ±0.18 rad)",
+        "Head expression amplitude scale (1.0 = designed; 0 = off; max 2.0, clamped per-axis to ±0.45 rad)",
     ),
     // Keyword rows live as [[bobo.keyword]] tables (match + action); edited via console UI
     // or /var/lib/robot/bobo-keywords.json rather than robotctl configure scalars.
@@ -523,6 +523,24 @@ pub const REGISTRY: &[Entry] = &[
     feature("pad.lb", Kind::Text, "Skill on the left bumper"),
     feature("pad.rb", Kind::Text, "Skill on the right bumper"),
     feature("pad.dpad_down", Kind::Text, "Skill on D-pad down"),
+    // ── [netpad] ─────────────────────────────────────────────────────────────
+    feature(
+        "netpad.enabled",
+        Kind::Bool,
+        "LAN UDP pad (netpadd); Bluetooth padd stands down while this is on",
+    ),
+    entry("netpad.port", Kind::Integer, "UDP port bound on 0.0.0.0"),
+    entry("netpad.max_hz", Kind::Integer, "Most intent frames a second, 10 to 100"),
+    entry(
+        "netpad.stale_ms",
+        Kind::Integer,
+        "Silence before the robot stops in place; must be below safety.deadman_ms",
+    ),
+    entry(
+        "netpad.timeout_ms",
+        Kind::Integer,
+        "Silence after which the UDP client is gone; at least stale_ms",
+    ),
     // ── [pad_imu_head_control] ───────────────────────────────────────────────
     //
     // Controller-IMU head control. Read by `padd`, like `[pad]`. Not `[head_imu]`, which is
@@ -750,6 +768,7 @@ mod tests {
                 "pad.lb",
                 "pad.rb",
                 "pad.dpad_down",
+                "netpad.enabled",
                 "pad_imu_head_control.enabled",
             ]
         );

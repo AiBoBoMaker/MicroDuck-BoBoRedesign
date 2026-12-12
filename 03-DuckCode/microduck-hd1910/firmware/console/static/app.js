@@ -1,4 +1,7 @@
 import {mountBoBoMaker} from './bobomaker.js';
+import {FourPageConsole} from './four-pages.js';
+import {initControlSession} from './control-session.js';
+let fourPages;
 import {SSHConnection} from './connection.js';
 let sshConnection;
 import {ServicePanel} from './service.js';
@@ -74,8 +77,10 @@ function modeDisplay(s){
   $('side-dot').style.background=s.demo?'#3dff8a':live?'#e8ff47':'#9a7755';
 }
 function render(s,addHistory=true){
+  s=fourPages?.withMaintenance(s,{replay:!!replay})??s;
   shown=s;modeDisplay(s);sshConnection?.render(s);controls?.render(s,{replay:!!replay});
   servicePanel?.render(s,{replay:!!replay,offline:s.demo?false:!apiOkay||cfg.connection_ui&&!s.connection?.active});
+  fourPages?.render(s,{replay:!!replay,offline:!apiOkay});
   if(addHistory){history.push(historyFrame(s));const cutoff=s.at-60;while(history.length>650||history[0]?.at<cutoff)history.shift();}
   const hs=sourceLive(s,'health'),ss=sourceLive(s,'state'),sy=sourceLive(s,'system');
   const h=hs?s.health:{},st=ss?s.state:{};
@@ -314,7 +319,8 @@ async function poll(){
   }finally{polling=false;setTimeout(poll,100);}
 }
 async function init(){
-  const r=await fetch('/api/config');cfg=await r.json();window.__boboConfig=cfg;text('console-version',`Console v${cfg.version} · 本地运行`);controls=new ControlPanel(cfg,$('control-panel'));servicePanel=new ServicePanel(cfg,choose);mountBoBoMaker();new SystemLogPanel();
+  const r=await fetch('/api/config');cfg=await r.json();initControlSession(cfg);window.__boboConfig=cfg;text('console-version',`Console v${cfg.version} · 本地运行`);controls=new ControlPanel(cfg,$('control-panel'));servicePanel=new ServicePanel(cfg,choose);mountBoBoMaker();new SystemLogPanel();
+  if(cfg.service_enabled)fourPages=new FourPageConsole(cfg,{servicePanel,controls,notify});
   poseSnapshot=new PoseSnapshotPanel({getSnapshot:()=>shown||latest,getConfig:()=>cfg,notify});
   document.querySelector('main footer').before($('diagnostics'));refreshCameraAddress();text('settings-mode',cfg.mode);
   sshConnection=new SSHConnection(cfg,()=>{

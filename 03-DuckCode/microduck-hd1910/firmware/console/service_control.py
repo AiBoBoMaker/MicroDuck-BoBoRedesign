@@ -22,6 +22,7 @@ from ssh_connect import ssh_command, ssh_process_options
 from sudo_credential import SudoCredential
 from telemetry import IDS
 from firmware_packages import PreparedFirmware, bundle_info
+from manage_stdin import WRAPPER_SOURCE, framed_input
 
 ROOT = Path(__file__).resolve().parent
 STOP_ACTIONS = {"relax", "reboot", "shutdown"}
@@ -31,6 +32,121 @@ HOME_RESTORE_TIMEOUT = 5.0
 HOME_POLL_INTERVAL = .1
 HOME_TOLERANCE_DEG = 5.0
 HOME_CONFIRM_SAMPLES = 3
+# Runs on the robot. With service.sh, the original arguments are forwarded.
+# Without it, connection/models/reconnect talk to the R18 unit instead of failing.
+R18_MANAGE_SCRIPT = r"""
+set -eu
+r17=/opt/robot/feetech-ft5-r5/service.sh
+if [ -f "$r17" ]; then
+  exec /bin/bash "$r17" "$@"
+fi
+action=${1:-}
+case "$action" in
+  connection|models) ;;
+  reconnect)
+    systemctl restart robotd.service
+    printf '%s\n' '{"message":"已按当前 R18 配置重启 robotd"}'
+    exit 0
+    ;;
+  *)
+    echo "R18 没有 $r17，不能执行 ${action:-服务操作}" >&2
+    exit 1
+    ;;
+esac
+python3 - "$action" <<'PY'
+import json, sys
+from pathlib import Path
+action = sys.argv[1]
+binary = "/opt/robot/daemon/current/bin/robotd"
+config = Path("/etc/robot/robotd.toml")
+
+def show(prop):
+    import subprocess
+    result = subprocess.run(["systemctl", "show", "robotd.service", "-p", prop, "--value"], capture_output=True, text=True, timeout=4)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+def argv_of(pid):
+    try:
+        raw = Path("/proc/%s/cmdline" % pid).read_bytes().split(b"\0")
+    except OSError:
+        return []
+    return [part.decode("utf-8", "replace") for part in raw if part]
+
+def argument(argv, name):
+    for index, item in enumerate(argv):
+        if item == name and index + 1 < len(argv):
+            return argv[index + 1]
+        if item.startswith(name + "="):
+            return item.split("=", 1)[1]
+    return None
+
+def bus_port():
+    chosen = argument(argv, "--port") if argv else None
+    if chosen:
+        return chosen
+    if not config.is_file():
+        return None
+    in_bus = False
+    for raw in config.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("["):
+            in_bus = line == "[bus]"
+            continue
+        if in_bus and line.startswith("port") and "=" in line:
+            return line.split("=", 1)[1].strip().strip('"')
+    return None
+
+def policy_rows():
+    if not config.is_file():
+        return []
+    in_policy = False
+    rows = []
+    for raw in config.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("["):
+            in_policy = line == "[policy]"
+            continue
+        if not in_policy or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        if value.startswith("/"):
+            rows.append((key, value))
+    return rows
+
+pid_text = show("MainPID")
+pid = int(pid_text) if pid_text.isdigit() else 0
+argv = argv_of(pid) if pid else []
+running = bool(argv) and Path("/proc/%s" % pid).is_dir()
+mode = "commissioning" if "--commissioning" in argv else "motion"
+matches = running and bool(argv) and argv[0] == binary
+if action == "connection":
+    print(json.dumps({
+        "management_revision": "R18",
+        "profile": "r18",
+        "release": "Microduck-R18",
+        "actual_port": bus_port(),
+        "actual_mode": mode if running else None,
+        "pid": pid,
+        "running": running,
+        "process_matches": matches,
+    }, ensure_ascii=False))
+else:
+    models, slots = [], []
+    for slot, path in policy_rows():
+        present = Path(path).is_file()
+        item = {"slot": slot, "name": Path(path).parent.name or slot, "available": present, "active": present, "sha256": ""}
+        slots.append({"slot": slot, "label": slot, "model": item if present else None})
+        if present:
+            models.append(item)
+    print(json.dumps({"management_revision": "R18", "models": models, "slots": slots, "roller_models": []}, ensure_ascii=False))
+PY
+"""
 # Runs on the robot. $1 is commissioning or motion, checked before this is sent.
 SWITCH_MODE_SCRIPT = r"""
 set -eu
@@ -68,8 +184,45 @@ if [ "$target" = motion ]; then
   python3 - <<'PY'
 import re
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    tomllib = None
+
+def load_calibration(text):
+    if tomllib is not None:
+        return tomllib.loads(text)
+    # Orange Pi images ship Python 3.10, which has no tomllib. This check only
+    # needs the top-level flags and [[joints]] rows in the HD1910 calibration file.
+    data, joints, row = {}, [], None
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line == "[[joints]]":
+            row = {}
+            joints.append(row)
+            continue
+        if line.startswith("[") or "=" not in line:
+            row = None
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            parsed = value[1:-1]
+        elif value == "true":
+            parsed = True
+        elif value == "false":
+            parsed = False
+        else:
+            parsed = value
+        if row is None:
+            data[key] = parsed
+        else:
+            row[key] = parsed
+    data["joints"] = joints
+    return data
 
 cfg = Path("/etc/robot/robotd.toml")
 text = cfg.read_text(encoding="utf-8") if cfg.is_file() else ""
@@ -77,7 +230,7 @@ match = re.search(r'(?m)^feetech_calibration\s*=\s*"([^"]+)"', text)
 path = Path(match.group(1) if match else "/etc/robot/feetech-ft5/hd1910-calibration.toml")
 if not path.is_file():
     sys.exit("找不到标定文件：%s" % path)
-data = tomllib.loads(path.read_text(encoding="utf-8"))
+data = load_calibration(path.read_text(encoding="utf-8"))
 if data.get("imu_mount_verified") is not True:
     sys.exit("IMU 安装方向尚未确认，请先完成 verify-imu")
 joints = data.get("joints")
@@ -303,8 +456,8 @@ class ServiceTransport:
         return reply["result"]
 
     def manage(self, *args, password=None, privileged=True, record_output=True):
-        """R17 helper for model, pad and reconnect commands. Mode switching does not use this."""
-        return self._manage(["/bin/bash", "/opt/robot/feetech-ft5-r5/service.sh", *args], password, privileged, record_output=record_output)
+        """R17 helper when service.sh is installed. R18 answers status from the live unit."""
+        return self._manage(["/bin/bash", "-c", R18_MANAGE_SCRIPT, "manage", *args], password, privileged, record_output=record_output)
 
     def repair_gamepad(self, address, operation, password=None, progress=None):
         source = ROOT.joinpath('gamepad_repair.py').read_text(encoding='utf-8')
@@ -353,31 +506,43 @@ class ServiceTransport:
         )
         return self._manage(['python3', '-u', '-c', script], password)
 
-    def _manage(self, command, password=None, privileged=True, progress=None, record_output=True, output_handler=None, result_format='auto'):
+    def _manage(self, command, password=None, privileged=True, progress=None, record_output=True, output_handler=None, result_format='auto', input_data='', timeout=None, raw_output_handler=None):
         supplied = password is not None
         password = (password if supplied else self.credential.get()) if privileged else None
+        logged_command = command
+        wire_input = input_data
         if privileged:
-            command = ["sudo", "-n" if password is None else "-S", *([] if password is None else ["-p", ""]), "--", *command]
+            try:
+                wire_input = framed_input(input_data, password)
+            except ValueError as exc:
+                raise ControlError(str(exc), 400) from None
+            sudo = ["sudo", "-n" if password is None else "-S", *([] if password is None else ["-p", ""]), "--"]
+            logged_command = [*sudo, *command]
+            command = [*sudo, "python3", "-u", "-c", WRAPPER_SOURCE, *command]
         if self.log:
             self.log.hide(password)
-            if record_output and not output_handler:self.log.add('SSH 命令', shlex.join(command))
+            if record_output and not output_handler:self.log.add('SSH 命令', shlex.join(logged_command))
         def clean(data):
             text = data
             if password: text = text.replace(password, "[已隐藏]")
             return re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
         # Automatic JSON queries are data for their owning module. That module
         # logs the outcome; explicit operations still stream their full output.
-        streaming = bool(progress or output_handler or self.log and record_output)
+        streaming = bool(progress or output_handler or raw_output_handler or self.log and record_output)
         def output_line(line):
+            # Position and IMU streams parse these lines as JSON. Password redaction
+            # can rewrite a digit that also appears in a sample, so they see the raw line.
+            if raw_output_handler:raw_output_handler(line)
             line=clean(line)
             if output_handler:output_handler(line)
-            elif self.log: self.log.add('SSH 输出',line)
+            elif not raw_output_handler and self.log: self.log.add('SSH 输出',line)
             if progress: progress(line)
+        limit = timeout if timeout is not None else (240 if progress else 120)
         try:
             result = self.channel.request({'kind':'manage', 'argv':command,
-                                           'input':password + "\n" if password is not None else '',
-                                           **({'progress':True,'timeout':240 if progress else 120} if streaming else {})},
-                                          timeout=255 if progress else 135,
+                                           'input':wire_input,
+                                           **({'progress':True,'timeout':limit} if streaming else {})},
+                                          timeout=limit+15,
                                           **({'progress':output_line} if streaming else {}))
         except TimeoutError:
             if self.log: self.log.add('SSH 错误','服务操作等待超时；指令未重发')
@@ -726,12 +891,19 @@ class ServiceController:
         if not isinstance(client, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}", client) or type(seq) is not int or not 0 <= seq <= 2**53:
             raise ControlError("页面标识或序号无效", 400)
         command = validate(payload["command"])
+        workspace = getattr(self.store, 'workspace', None)
+        if workspace:
+            intercepted = workspace.before_service(command)
+            if intercepted is not None:
+                return intercepted
         sudo_password = command.get("sudo_password")
         # Jobs are visible in snapshots and recordings; keep credentials out.
         command = {key: value for key, value in command.items() if key != "sudo_password"}
         action = command["action"]
         with self.lock:
             if self.closed: raise ControlError("中控已关闭")
+            if workspace and workspace.busy_or_active():
+                raise ControlError('先退出编号或硬件测试，再操作机器人服务',409)
             try:self.sequences.accept(client,seq)
             except ValueError as exc:raise ControlError(str(exc)) from None
             paused=getattr(self.store,'connection_paused',None)
@@ -929,6 +1101,10 @@ class ServiceController:
                 answer = self._run_home(command, job, epoch)
             else:
                 answer = self.transport.call(command)
+            if command['action'] == 'capture':
+                confirmed = getattr(getattr(self.store, 'workspace', None), 'capture_completed', None)
+                if callable(confirmed):
+                    confirmed(command, answer, self.transport, epoch)
             if self.controls and command['action'] in {'upgrade-service','reconnect-service','switch-mode','set-action-scale'} and (command['action']!='upgrade-service' or epoch==self.cancel_epoch):
                 if command['action']=='upgrade-service':self.controls.resume_connections()
                 answer=self._with_input_pending(answer)

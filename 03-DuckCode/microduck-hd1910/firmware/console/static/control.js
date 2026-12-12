@@ -150,7 +150,8 @@ export class ControlPanel {
     const inference=bus.policy_enabled?joint?uniformApplied?'统一输出参数 · 推理中':'统一参数已加载，实际值待回读':'正在推理':joint?'统一输出参数 · 策略未启用':'策略未启用';
     model.textContent=loaded?`${modelLabel} · ${loaded.sha256.slice(0,12)} · ${inference}`:'尚未确认运行模型';model.title=[task,loaded?.sha256,profile&&jointProfileSummary(profile)].filter(Boolean).join(' · ');
     const fresh=this.s?.service_sample_fresh===true;
-    const set=(id,value)=>this.root.querySelector('#parameter-'+id).textContent=value;
+    // Expert mode moves this block out of the pad, so it is not under this.root.
+    const set=(id,value)=>{const el=document.getElementById('parameter-'+id);if(el)el.textContent=value;};
     const number=value=>typeof value==='number'&&Number.isFinite(value);
     const fmt=value=>number(value)?value.toFixed(2):'—';
     set('status',fresh?uniformApplied?'机器人回读 · 联合模型统一输出':'机器人实际回读':'等待机器人新鲜反馈');
@@ -165,6 +166,7 @@ export class ControlPanel {
     set('voltage-desc',fresh&&typeof bus.voltage_adapt==='boolean'?(bus.voltage_adapt?`已开启 · 参考 ${bus.nominal_voltage??'—'} V`:'已关闭 · 不作电压补偿'):'等待实际电压补偿参数');
     set('actual',fresh&&bus.policy_enabled?number(bus.active_action_scale)?bus.active_action_scale.toFixed(3):'未推理':'—');
     set('actual-desc',fresh&&bus.policy_enabled?joint?`联合模型 · 基础 ${fmt(profile.action_scale)} × 电压补偿`:({walking:'行走',hold:'零速度保持',sitstand:'起坐',ground_pick:'低头捡物',roulade:'前滚翻',kick_right:'右脚踢球'}[bus.scale_use]||'当前模型')+' · 基础倍率 × 电压补偿':'启用策略后显示实际推理倍率');
-    this.root.querySelector('#control-readback').textContent=joint?`${fresh?uniformApplied?'实际倍率与滤波由机器人回读；':bus.policy_enabled?'等待实际推理参数；':'配置已加载，策略未启用；':'等待新鲜反馈；'}${jointProfileSummary(profile)}。${jointExecutionNotice}`:'头、腿滤波及电压补偿沿用官方配置；中控仅调整动作缩放。';
+    const readback=document.getElementById('control-readback');
+    if(readback)readback.textContent=joint?`${fresh?uniformApplied?'实际倍率与滤波由机器人回读；':bus.policy_enabled?'等待实际推理参数；':'配置已加载，策略未启用；':'等待新鲜反馈；'}${jointProfileSummary(profile)}。${jointExecutionNotice}`:'头、腿滤波及电压补偿沿用官方配置；中控仅调整动作缩放。';
   }
 }

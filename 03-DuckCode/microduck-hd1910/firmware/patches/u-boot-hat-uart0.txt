@@ -1,0 +1,18 @@
+Zero 3W / sun60iw2：HAT 舵机占用 UART0 时，厂版 U-Boot 在 common/autoboot.c
+里写死 bootdelay=1，并把任意 RX 字节当成 “Hit any key”，启动会停住。
+
+补丁：u-boot-orangepi-v2018.05-sun60iw2-hat-uart0.patch
+只清空 FIFO；连续敲三次 s 仍可进 U-Boot 调试。
+
+源码已 clone 到 firmware/_upstream-uboot/u-boot-orangepi（分支 v2018.05-sun60iw2），
+该目录不进 git。
+
+电脑 WSL Ubuntu root（原厂脚本默认禁止 WSL，编包脚本会放开并跳过十几套 Linaro）：
+  firmware/pack-uboot-hat.bat
+或
+  wsl -e bash scripts/build-uboot-zero3w-hat.sh
+
+产物在 firmware/deploy2tf/uboot-zero3w-hat/ 。拷到鸭子后：
+  sudo sh flash-on-duck.sh
+
+dd 目标是 TF 整盘 mmcblk0（8k seek=1 与 seek=2050），不是 p1。

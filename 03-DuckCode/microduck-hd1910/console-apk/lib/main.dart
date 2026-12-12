@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import 'console_page.dart';
 import 'hid_link.dart';
+import 'net_pad.dart';
+import 'net_pad_page.dart';
 import 'pad_page.dart';
 import 'theme.dart';
 
@@ -24,6 +26,7 @@ class ConsoleApp extends StatefulWidget {
 
 class _ConsoleAppState extends State<ConsoleApp> {
   final HidLink link = HidLink();
+  final NetPadLink netPad = NetPadLink();
   Future<void> Function(String script)? _runJs;
   int _page = 0;
   bool _expert = false;
@@ -32,6 +35,7 @@ class _ConsoleAppState extends State<ConsoleApp> {
   @override
   void dispose() {
     link.dispose();
+    netPad.dispose();
     super.dispose();
   }
 
@@ -63,20 +67,37 @@ class _ConsoleAppState extends State<ConsoleApp> {
                   children: [
                     const _BrandMark(),
                     const SizedBox(width: 6),
-                    const Text(
-                      'MicroDuck',
-                      style: TextStyle(
-                        color: Color(0xFFFFFFFF),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        height: 1,
-                        shadows: [Shadow(offset: Offset(2, 2), color: Color(0xFF7A7A7A))],
-                      ),
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'MicroDuck',
+                          style: TextStyle(
+                            color: Color(0xFFFFFFFF),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            height: 1,
+                            shadows: [Shadow(offset: Offset(2, 2), color: Color(0xFF7A7A7A))],
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          '基于 pollen-robotics 0.15.1修改',
+                          style: TextStyle(
+                            color: Color(0xFFE8FF47),
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(width: 6),
                     _tab('管理', 0),
                     const SizedBox(width: 6),
-                    _tab('手柄', 1),
+                    _tab('蓝牙', 1),
+                    const SizedBox(width: 6),
+                    _tab('网上', 2),
                     const Spacer(),
                     _expertSwitch(),
                     const SizedBox(width: 6),
@@ -99,6 +120,7 @@ class _ConsoleAppState extends State<ConsoleApp> {
                       },
                     ),
                     PadPage(link: link),
+                    NetPadPage(link: netPad),
                   ],
                 ),
               ),

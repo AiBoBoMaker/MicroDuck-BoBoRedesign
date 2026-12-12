@@ -23,7 +23,7 @@
 
 1. 下载 BoBoMaker 系统镜像。百度网盘分享「Microduck-BoBoR18-20261202-v2.xz」：[打开网盘](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)，提取码 `8arm`。下载后解压，用 win32diskimager 直接选择 `img` 写入 TF 卡，卡容量不小于 29.1GB。
 2. 没有已保存的家庭 Wi-Fi 时，开机连接热点 `Microduck`（密码 `12345678`），打开 `http://10.42.0.1:8088` 填写家庭 Wi-Fi。
-3. 鸭子能 SSH 之后，把配置脚本传到板上执行。它会写入标定路径、HD1910 策略、语音对话、LT/RT 叫声，并打开板载声卡。声卡设备树有改动时会重启整机，SSH 会断开。IP 按这只鸭子的实际地址修改：
+3. 鸭子能 SSH 之后，把配置脚本传到板上执行。它会写入标定路径、HD1910 策略、语音对话、LT/RT 叫声，并打开板载声卡。声卡设备树有改动，或蓝牙没有控制器时，会重启整机，SSH 会断开。没有控制器时不要 `systemctl restart bluetooth`。IP 按这只鸭子的实际地址修改：
 
 ```powershell
 scp "k:\MicroDuck-BoBoRedesign\03-DuckCode\microduck-hd1910\firmware\scripts\apply-r18-robotd-toml.sh" root@192.168.1.152:/tmp/
@@ -35,6 +35,13 @@ ssh root@192.168.1.152 "sed -i 's/\r$//' /tmp/apply-r18-robotd-toml.sh && sh /tm
 6. 需要训练时，[下载本仓库的训练中控](../../04-TrainCode/Microduck-Training-Studio.zip)，运行 `start-training.cmd` 或 `bash start-training.command`，打开 `http://127.0.0.1:8092`。
 
 训练使用 NVIDIA GPU + Linux/WSL2，先安装 git 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。首次准备环境会下载固定版本的训练引擎和依赖。当前提供 14 类动作、35 种任务配方；具体使用见 [训练中控说明](../../04-TrainCode/training-console/README.zh-CN.md)。
+
+## 近期改动
+
+- 中控顶栏四个入口：硬件测试、舵机编号、调试、运行。前两个会停掉 `robotd`，用板上串口看 IMU、麦克风和喇叭，或扫描并改舵机编号。不另接 URT 调试板。
+- 手机 APK 增加「网上」UDP 手柄，对应板上的 `netpadd`。鸭子也可以跑 `firmware/console/mobile_web.py`，浏览器打开 `http://鸭子IP:8091/`。该页的 AI 标签还没有接上语音。
+- Zero 3W（A733）的 1 Mbps 由安装脚本固化，步骤在 [R18-使用方法.md](firmware/R18-使用方法.md)。蓝牙没有控制器时整机重启，不要 `systemctl restart bluetooth`。
+- Windows 上检测舵机回应：运行 [firmware/tools/feetech_bus_scan.py](firmware/tools/feetech_bus_scan.py)。
 
 ## 从源码使用
 

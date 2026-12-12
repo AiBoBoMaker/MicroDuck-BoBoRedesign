@@ -46,7 +46,27 @@ const SERVOS = [
 const hints = {
   debug: '调试是校准机器，需要将每个关节都转到标准位置校准',
   run: '运行是运动模式，用来操纵鸭子。点调试会切回标定模式。',
+  hardware: '硬件测试会停止 robotd，用 HAT UART 检查 IMU 姿态、麦电平和扬声器鸭叫。',
+  numbering: '舵机编号经 HAT UART 扫描、改号、互换 ID、单颗中位；不另接 URT2。',
 };
+
+const MODE_TAB_IDS = {hardware:'bobo-tab-hardware',numbering:'bobo-tab-numbering',debug:'bobo-tab-debug',run:'bobo-tab-run'};
+
+export function paintModeTabs(selected) {
+  for (const [key, id] of Object.entries(MODE_TAB_IDS)) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const on = key === selected;
+    el.setAttribute('aria-selected', String(on));
+    el.classList.toggle('active', on);
+  }
+  const hint = document.getElementById('bobo-hint');
+  if (hint && hints[selected]) hint.textContent = hints[selected];
+}
+
+export function currentRobotTab() {
+  return robotTab === 'run' ? 'run' : 'debug';
+}
 
 let robotTab = 'debug';
 
@@ -264,7 +284,7 @@ async function saveExpressionAmp() {
     exprAmpDirty = false;
     paintExprAmpLabel(ampToPercent(expression_amp));
     if (status) {
-      status.textContent = `已保存 ${ampToPercent(expression_amp)}%（amp=${expression_amp.toFixed(2)}）；约 2 秒后生效，单轴不超过 ±0.18 rad。`;
+      status.textContent = `已保存 ${ampToPercent(expression_amp)}%（amp=${expression_amp.toFixed(2)}）；约 2 秒后生效，单轴不超过 ±0.45 rad。`;
     }
   } catch (error) {
     if (status) status.textContent = error.message || String(error);
@@ -280,7 +300,7 @@ function paintExpressionAmp(sample) {
   if (!slider) return;
   const bobo = sample?.system?.bobo;
   const remote = finite(bobo?.expression_amp) ? bobo.expression_amp : null;
-  const limit = finite(bobo?.expression_offset_limit_rad) ? bobo.expression_offset_limit_rad : 0.18;
+  const limit = finite(bobo?.expression_offset_limit_rad) ? bobo.expression_offset_limit_rad : 0.45;
   const maxAmp = finite(bobo?.expression_amp_max) ? bobo.expression_amp_max : 2;
   if (remote != null && !exprAmpDirty && !exprAmpBusy) {
     const percent = ampToPercent(remote);
@@ -453,16 +473,11 @@ function apply(mode) {
   document.body.classList.toggle('simple-run', simple && robotTab === 'run');
   const debug = document.getElementById('bobo-tab-debug');
   const run = document.getElementById('bobo-tab-run');
-  if (debug) {
-    debug.disabled = false;
-    debug.setAttribute('aria-selected', String(robotTab !== 'run'));
+  if (debug) debug.disabled = false;
+  if (run) run.disabled = false;
+  if (!document.body.classList.contains('bench-open')) {
+    paintModeTabs(robotTab === 'run' ? 'run' : 'debug');
   }
-  if (run) {
-    run.disabled = false;
-    run.setAttribute('aria-selected', String(robotTab === 'run'));
-  }
-  const hint = document.getElementById('bobo-hint');
-  if (hint) hint.textContent = hints[robotTab === 'run' ? 'run' : 'debug'];
   const expert = document.getElementById('bobo-expert');
   if (expert) {
     expert.setAttribute('aria-pressed', String(!simple));
@@ -542,8 +557,18 @@ export function mountBoBoMaker() {
   let mode = readMode();
   apply(mode);
   window.__boboSyncMode = syncRobotMode;
-  document.getElementById('bobo-tab-debug')?.addEventListener('click', () => requestServiceMode('commissioning'));
-  document.getElementById('bobo-tab-run')?.addEventListener('click', () => requestServiceMode('motion'));
+  document.getElementById('bobo-tab-debug')?.addEventListener('click', () => {
+    robotTab = 'debug';
+    window.__boboLeaveBench?.();
+    paintModeTabs('debug');
+    requestServiceMode('commissioning');
+  });
+  document.getElementById('bobo-tab-run')?.addEventListener('click', () => {
+    robotTab = 'run';
+    window.__boboLeaveBench?.();
+    paintModeTabs('run');
+    requestServiceMode('motion');
+  });
   document.getElementById('bobo-expert')?.addEventListener('click', () => {
     mode = mode === 'expert' ? 'simple' : 'expert';
     store(mode);

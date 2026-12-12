@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from remote_input import Input,Robot,devices,AXES
+from remote_input import AXES, PLAY_DEAD_HOLD_MS, ZERO_TWIST, Input, Robot, devices
 from controls import Controller,Transport
 from telemetry import Store
 
@@ -89,6 +89,32 @@ class InputTests(unittest.TestCase):
         self.robot.request=slow
         self.assertFalse(self.send(['a'],ly=-1)['accepted'])
         self.assertFalse(any(m=='robot.move' and p['vx']!=0 for m,p in self.robot.calls))
+    def test_phone_skill_reaches_robotd_and_play_dead_holds_zero(self):
+        def request(method, params=None):
+            self.robot.calls.append((method, params))
+            if method == 'robot.skills':
+                return {'skills': [{'name': 'roulade'}], 'built_in': ['sit_toggle']}
+            return {'accepted': True}
+        self.robot.request = request
+        self.send(ly=-1)
+        busy = self.input.command({'action': 'skill', 'owner': 'webpage-157', 'skill': 'roulade'})
+        self.assertFalse(busy['accepted'])
+        self.now = 1
+        self.assertTrue(self.input.expired())
+        missing = self.input.command({'action': 'skill', 'owner': 'webpage-157', 'skill': 'kick_left'})
+        self.assertFalse(missing['accepted'])
+        ok = self.input.command({'action': 'skill', 'owner': 'webpage-157', 'skill': 'roulade'})
+        self.assertTrue(ok['accepted'])
+        self.assertIn(('robot.do', {'skill': 'roulade'}), self.robot.calls)
+        with patch('remote_input.time.sleep'):
+            dead = self.input.command({'action': 'skill', 'owner': 'webpage-157', 'skill': 'play_dead'})
+        self.assertTrue(dead['play_dead_local'])
+        self.assertEqual(dead['play_dead_hold_ms'], PLAY_DEAD_HOLD_MS)
+        self.now = 1.1
+        self.assertIsNone(self.input.advance_play_dead())
+        zeros = [call for call in self.robot.calls if call == ('robot.move', ZERO_TWIST)]
+        self.assertGreaterEqual(len(zeros), 2)
+
     def test_old_page_close_cannot_close_new_owner(self):
         self.send(ly=-1)
         self.input.command({'action':'close','owner':'old-page-157'})

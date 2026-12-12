@@ -131,6 +131,14 @@ def main():
             # The temporary waiter is replaced by the original native process.
             print('robotd 四步已完成；启动 ' + Path(args.command[0]).name, flush=True)
             os.execv(args.command[0], args.command)
+    except TimeoutError as exc:
+        # Transient: boot slower than --timeout. systemd Restart=always should retry.
+        # Do not use 78 here — RestartPreventExitStatus=78 left padd failed forever.
+        print(str(exc), file=sys.stderr, flush=True)
+        return 75
+    except StartupFailure as exc:
+        print(str(exc), file=sys.stderr, flush=True)
+        return 78
     except (OSError, EOFError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr, flush=True)
         return 78

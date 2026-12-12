@@ -1,0 +1,94 @@
+diff --git a/common/autoboot.c b/common/autoboot.c
+index 06da194..9c9ec52 100644
+--- a/common/autoboot.c
++++ b/common/autoboot.c
+@@ -214,67 +214,42 @@ static int menukey;
+ static int __abortboot(int bootdelay)
+ {
+ 	int abort = 0;
+-	unsigned long ts;
+-
+-	//run_command("run bootcmd_nvme", 0);
+-
+-	bootdelay = 1;
+-#ifdef CONFIG_MENUPROMPT
+-	printf(CONFIG_MENUPROMPT);
+-#else
+-	printf("Hit any key to stop autoboot: %2d ", bootdelay);
+-#endif
+ 
+ 	/*
+-	 * Check if key already pressed
++	 * MicroDuck HAT: UART0 is the Feetech bus (pins 8/10). Vendor code
++	 * forced bootdelay=1 and treated any RX byte as "stop autoboot".
++	 * Servo 0xFF packets then hang at "Hit any key". Drain the FIFO and
++	 * only stop for the existing 3× 's' debug sequence (or sunxi shell).
+ 	 */
+-	if (tstc()) {	/* we got a key press	*/
+-		char input, i;
+-		for (i = 0; i < 3; i++) {
+-			input = getc();  /* consume input       */
+-			if (input == 's' || input == 'S') {
+-				 mdelay(10);
+-			} else {
++	(void)bootdelay;
++	if (tstc()) {
++		int s_count = 0;
++		int n = 0;
++
++		while (tstc() && n < 128) {
++			char input = getc();
++
++			n++;
++			if (input == 's' || input == 'S')
++				s_count++;
++			else
++				s_count = 0;
++			if (s_count >= 3) {
++				abort = 1;
++				set_boot_debug_mode(1);
+ 				break;
+ 			}
+ 		}
+-		if (i >= 3) {
+-			puts("\b\b\b 0");
+-			abort = 1;	/* don't auto boot	*/
+-			set_boot_debug_mode(1);
+-		}
+-
+ 	}
+ 
+ 	if (sunxi_get_uboot_shell() == 1) {
+ 		abort = 1;
+-		bootdelay = 0;
+ 		sunxi_set_uboot_shell(0);
+ 		set_boot_debug_mode(1);
+ 	}
+ 
+-	while ((bootdelay > 0) && (!abort)) {
+-		--bootdelay;
+-		/* delay 1000 ms */
+-		ts = get_timer(0);
+-		do {
+-			if (tstc()) {	/* we got a key press	*/
+-				abort  = 1;	/* don't auto boot	*/
+-				bootdelay = 0;	/* no more delay	*/
+-# ifdef CONFIG_MENUKEY
+-				menukey = getc();
+-# else
+-				(void) getc();  /* consume input	*/
+-# endif
+-				break;
+-			}
+-			udelay(10000);
+-		} while (!abort && get_timer(ts) < 1000);
+-
+-		printf("\b\b\b%2d ", bootdelay);
+-	}
+-
+-	putc('\n');
++	if (abort)
++		puts("U-Boot shell (sss)\n");
+ 
+ 	return abort;
+ }

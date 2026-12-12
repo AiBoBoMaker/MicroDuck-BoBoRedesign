@@ -54,7 +54,7 @@ val packConsole by tasks.registering(Zip::class) {
     destinationDirectory.set(consoleAssets)
     // android/ → console-apk/ → microduck-hd1910/firmware/console
     from(rootProject.file("../../firmware/console")) {
-        include("*.py", "*.json", "static/**")
+        include("*.py", "*.json", "static/**", "_ai_vendor/**")
         exclude("**/__pycache__/**", "logs/**", "verification/**", "updates/**")
     }
 }

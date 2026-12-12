@@ -114,6 +114,14 @@ fn talk_mouth_from_level(level: u32) -> f64 {
     (level as f64 / 1000.0).clamp(0.0, 1.0)
 }
 
+/// Beak motion while a sentence is playing, even when the playback meter is quiet.
+///
+/// A full cycle is about 0.8 s. The audio peak opens the beak further on top of this.
+fn talk_syllable(elapsed_s: f64) -> f64 {
+    let wave = (elapsed_s * 7.5).sin() * 0.5 + 0.5;
+    0.18 + 0.72 * wave
+}
+
 /// How fast the beak follows the vowel being sung, as a time constant.
 ///
 /// A vowel is a step — `ah` opens the mouth to 0.90 and `mm` to 0.02 — and a servo asked to jump
@@ -1182,11 +1190,18 @@ async fn main() -> ExitCode {
         params.policy.enabled = false;
     }
     if args.read_only || args.commissioning {
-        if args.command.is_some() || params.bus.protocol != params::BusProtocol::Feetech {
+        if args.command.is_some() {
             tracing::error!(
                 "--read-only/--commissioning requires bus.protocol=feetech and no subcommand"
             );
             return ExitCode::FAILURE;
+        }
+        if params.bus.protocol != params::BusProtocol::Feetech {
+            tracing::warn!(
+                from = ?params.bus.protocol,
+                "HD1910 commissioning uses Feetech; ignoring bus.protocol=dynamixel"
+            );
+            params.bus.protocol = params::BusProtocol::Feetech;
         }
         params.policy.enabled = false;
         params.audio.enabled = false;
@@ -2445,6 +2460,7 @@ async fn control_loop<T: RobotIo>(
     // Slewed TTS mouth so servo 34 follows speech without twitching every Opus frame.
     let mut talk_mouth = 0.0f64;
     let mut was_voice_talking = false;
+    let mut talk_started = Instant::now();
     // Sparse head expression while BoBo TTS plays (`llm.emotion` → offsets).
     let mut voice_head = [0.0f64; 4];
     let mut voice_expr_seed_seen = 0u32;
@@ -4021,12 +4037,25 @@ async fn control_loop<T: RobotIo>(
                 duck_control::model::mouth_target(snapshot.mouth);
         }
         // Beak follows TTS amplitude (servo 34). Clears on sentence end so LT/RT can take over.
+        // `u32::MAX` means the call has no playback meter; a syllable still moves the beak.
         let talking = state.voice_talking.load(Ordering::Relaxed);
         let talking_edge = talking && !was_voice_talking;
+        if talking_edge {
+            talk_started = tick_start;
+        }
         let voice_mouth = voice_mouth_index();
         let level = state.voice_mouth.load(Ordering::Relaxed);
+        let elapsed = tick_start
+            .checked_duration_since(talk_started)
+            .unwrap_or_default()
+            .as_secs_f64();
         let target_open = if talking {
-            talk_mouth_from_level(level)
+            let from_audio = if level == u32::MAX {
+                0.0
+            } else {
+                talk_mouth_from_level(level)
+            };
+            from_audio.max(talk_syllable(elapsed) * 0.7)
         } else {
             0.0
         };

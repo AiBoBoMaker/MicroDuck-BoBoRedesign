@@ -1,9 +1,50 @@
 """Native robotd sound intents; no audio player, PCM stream or timed mouth motion."""
-import json,re,subprocess,tomllib,shlex
+import json,re,subprocess,shlex
 from pathlib import Path
 import voice_preferences
+try:
+    import tomllib
+except ModuleNotFoundError:
+    tomllib = None  # Orange Pi images ship Python 3.10.
+
+
+def audio_settings(text):
+    """`[audio]` from robotd.toml. Python 3.10 has no tomllib."""
+    if tomllib is not None:
+        return tomllib.loads(text).get('audio', {})
+    audio, in_audio = {}, False
+    for raw in text.splitlines():
+        line = raw.split('#', 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith('['):
+            in_audio = line == '[audio]'
+            continue
+        if in_audio and '=' in line:
+            key, value = (part.strip() for part in line.split('=', 1))
+            if len(value) >= 2 and value[0] == value[-1] == '"':
+                value = value[1:-1]
+            audio[key] = value
+    return audio
+
 CONFIG=Path('/etc/robot/feetech-ft5/robotd.toml')
 SETUP=Path('/opt/robot/feetech-ft5-r5/voice-device.json')
+HAT_CARD='aic3104'
+
+def sound_setup(setup):
+    """R17 stores the card in voice-device.json. R18 HAT boards omit that file."""
+    path=Path(setup)
+    try:
+        data=json.loads(path.read_text())
+    except FileNotFoundError:
+        return {'card':HAT_CARD,'alsactl':'/usr/sbin/alsactl'}
+    if not isinstance(data,dict):
+        raise ValueError('声卡配置无效')
+    card=data.get('card')
+    if not isinstance(card,str) or not re.fullmatch(r'[A-Za-z0-9_-]+',card):
+        raise ValueError('声卡配置无效')
+    data.setdefault('alsactl','/usr/sbin/alsactl')
+    return data
 NAMES={'chirp':'短叫','wheee':'持续长叫','greet':'打招呼','inquire':'疑问','coo':'咕咕','alarm':'警戒','peck':'啄食声'}
 CONTROL=voice_preferences.CONTROL
 validate_volume=voice_preferences.validate
@@ -14,20 +55,18 @@ class NativeAudio:
         self.rpc,self.emit,self.runner=rpc,emit,runner;self.ident=0;self.volume=None;self.card=None
         source='官方 robotd 原生声音通道'
         try:
-            settings=tomllib.loads(config.read_text()).get('audio',{});bank=Path(settings.get('bank','/var/lib/robot/sounds'))
+            settings=audio_settings(config.read_text());bank=Path(settings.get('bank','/var/lib/robot/sounds'))
             marker=(bank/'.seed').read_text().strip();source+=' · 种子 '+marker.split(':')[0]
         except (OSError,ValueError):source+=' · 音库尚未确认，请更新 R17 声音包'
         try:
-            data=json.loads(setup.read_text());self.card=data['card']
+            data=sound_setup(setup);self.card=data['card']
             if data.get('seed_origin'):source+=' · '+str(data['seed_origin'])
-            if not isinstance(self.card,str) or not re.fullmatch(r'[A-Za-z0-9_-]+',self.card):raise ValueError('声卡配置无效')
         except (OSError,ValueError,KeyError):self.card=None
         self.job={'id':0,'status':'idle','volume':None,'volume_saved':False,'initializing':True,'source':source,'message':'音量回读中；手柄输入独立可用'}
         if initialize:self.initialize()
     def initialize(self):
         try:
-            data=json.loads(self.setup.read_text());self.card=data['card']
-            if not isinstance(self.card,str) or not re.fullmatch(r'[A-Za-z0-9_-]+',self.card):raise ValueError('声卡配置尚未就绪')
+            data=sound_setup(self.setup);self.card=data['card']
             result=self._mixer(['amixer','-c',self.card,'cget','name='+CONTROL])
             match=re.search(r': values=(\d+)',result.stdout)
             if result.returncode or not match:raise ValueError('未取得声卡音量回读')
@@ -64,9 +103,7 @@ class NativeAudio:
         value=validate_volume(value)
         # Upgrade may have created this file after the persistent SSH bridge started.
         try:
-            setup=json.loads(self.setup.read_text());card=setup['card']
-            if not isinstance(card,str) or not re.fullmatch(r'[A-Za-z0-9_-]+',card):raise ValueError('声卡配置无效')
-            self.card=card
+            setup=sound_setup(self.setup);self.card=setup['card']
         except (OSError,ValueError,KeyError) as exc:
             self.card=None
             raise RuntimeError('无法读取声音通道配置：'+str(exc)+'；请查看“安装 / 修复 R17”的输出') from exc

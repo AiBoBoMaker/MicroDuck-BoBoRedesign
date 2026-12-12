@@ -147,35 +147,41 @@ https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/onnxruntime-l
 
 ## 7. 从已装好的卡做「清洁」克隆镜像（Ubuntu 电脑）
 
-鸭子装通、测过后，若要批量刷卡：关机拔卡 → 插到 **Ubuntu 电脑** 读卡器 → 用仓库脚本清 Wi‑Fi / 标定再打镜像。
+不要用 Win32 Disk Imager / Rufus「整盘备份」：那会按 **64G 卡容量** 出文件，xz 后仍可能十几 G，解压后也刷不进 8G/16G。
+
+正确做法：缩 root 分区到「已用 + 一点余量」，只拷到分区末尾。3G 多数据通常得到 **4～6G 的 .img**，xz 后大约 **1～2G**，可刷 8G/16G；新卡首启 Armbian 会把分区扩满。
+
+通用工具也可以：[PiShrink](https://github.com/Drewsif/PiShrink)（`pishrink.sh -za 大镜像.img`）。本仓库脚本会自己缩分区，不必先整盘 dd。
+
+鸭子装通、测过后：关机拔卡 → 插到 **Ubuntu 电脑** 读卡器 → 用仓库脚本清 Wi‑Fi / 标定再打镜像。
 
 脚本：`scripts/make-orangepi-clone-image.sh`（也可从 R18 zip 里拷出）。
 
 ```bash
-# 可选：压缩更小
-sudo apt-get install -y xz-utils zerofree
+sudo apt-get install -y xz-utils zerofree parted e2fsprogs gdisk
 
 lsblk   # 确认 TF 是 /dev/sdb 之类，切勿选错系统盘
 
-# 把脚本拷到 Ubuntu 后：
 chmod +x make-orangepi-clone-image.sh
 sudo bash make-orangepi-clone-image.sh /dev/sdb
 ```
 
-会生成：`~/Microduck-OPi-R18-clean-YYYYMMDD.img.xz`
+会生成：`~/Microduck-OPi-R18-clean-YYYYMMDD.img.xz`（不是 64G）。
 
-**注意：脚本在源卡 rootfs 上就地清理，再 dd。源卡上的 Wi‑Fi / 标定也会被清掉。**
+**注意：脚本在源卡 rootfs 上就地清理，再缩分区拷镜像，最后把源卡分区扩回去。源卡上的 Wi‑Fi / 标定会被清掉。**
 
 清除内容：NetworkManager Wi‑Fi、舵机标定、`bobo-client-id`、shell 历史、日志、SSH host keys、`machine-id`、ALSA 状态。  
 并写入：OPi 配网环境（`/etc/wifi-provision.env`）、自动配网脚本、SSH host key 首启重生单元。  
 保留：R18 程序、overlay、ONNX、模型、板级 `robotd.toml` 等。
 
-刷到新卡：
+刷到新卡（卡容量 ≥ 解压后镜像，8G 一般够）：
 
 ```bash
 lsblk
 sudo xz -dc ~/Microduck-OPi-R18-clean-*.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
 ```
+
+Windows 可用 Raspberry Pi Imager / balenaEtcher 刷 `.img`（先 `xz -d` 解压，或 Imager 直接认 `.img.xz`）。
 
 新卡开机后重新配 Wi‑Fi，并重新做舵机标定 / IMU 确认；标定完成后在中控把服务切到 **motion**（会写入 `motion_enabled=true`）。
 

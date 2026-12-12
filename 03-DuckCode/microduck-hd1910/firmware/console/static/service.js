@@ -241,8 +241,13 @@ export class ServicePanel {
   suspend(){if(this.ownsMotion){this.ownsMotion=false;this.post({action:'relax'},true);}}
   switchMode(target){
     if(this.s?.demo)return this.feedback('switch-mode','演示页面只展示数据，不会切换实机模式','info');
-    const password=this.$('service-sudo-password').value;
     if(!confirm(`切到${target==='motion'?'运动':'标定'}模式？请确认机身有支撑；切换会先释放扭矩，完成后不自动 HOME 或启动策略。`))return;
+    const bench=this.workspaceModeController;
+    if(bench&&bench.state?.active===true&&bench.state?.owned===true){
+      bench.requestWorkspaceMode(target);
+      return;
+    }
+    const password=this.$('service-sudo-password').value;
     this.post({action:'switch-mode',target,supported:true,
       ...(password?{sudo_password:password}:{})});
   }

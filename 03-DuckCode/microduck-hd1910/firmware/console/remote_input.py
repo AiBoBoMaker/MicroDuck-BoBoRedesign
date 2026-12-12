@@ -12,6 +12,10 @@ LEGACY_NAME = 'Microduck R17 Web Xbox'
 # rs / guide match padd: RightThumb and Mode toggle the bobo voice call.
 BUTTONS = {'start', 'select', 'a', 'b', 'x', 'y', 'rb', 'rs', 'guide'}
 AXES = {'lx', 'ly', 'rx', 'ry', 'lt', 'rt', 'dx', 'dy'}
+# Phone "装死" holds a zero twist for the skill, then hands the legs back to Walk.
+PLAY_DEAD_HOLD_MS = 5200
+PLAY_DEAD_PULSE = .08
+ZERO_TWIST = {'vx': 0, 'vy': 0, 'vyaw': 0}
 
 
 def devices(root=Path('/sys/class/input')):
@@ -105,9 +109,12 @@ class Input:
         self.prev_lt = self.prev_rt = 0
         self.select_at, self.shutdown_sent = None, False
         self.bindings = None
+        self.still_until = 0.
+        self.local_pulse_at = None
     def status(self, accepted=True, reason=None):
         return {'accepted':accepted,'available':self.failure is None,'real_connected':bool(self.real),
                 'real_devices':self.real,'owner':self.owner,'input_mode':self.mode,
+                'input_active':self.owner is not None and (self.deadline is not None or self.local_pulse_at is not None),
                 'interface':'official robotd IPC','event_authoritative':True,
                 **({'reason':reason or self.failure} if reason or self.failure else {})}
     def release(self, takeover=False):
@@ -136,9 +143,59 @@ class Input:
         return changed
     def expired(self):
         if self.deadline is not None and self.clock() >= self.deadline:
+            if self.local_pulse_at is not None:
+                self.deadline = None
+                calls = [('robot.mouth', {'open':0})]
+                if self.prev_lt >= .3:
+                    calls.append(('robot.sound', {'tag':'wheee','hold':False}))
+                self.prev_lt = self.prev_rt = 0
+                try:
+                    self.robot.notify(calls)
+                except (OSError, ValueError):
+                    self.robot.close()
+                    self.owner = None
+                    self.reset()
+                return True
             self.release()
             return True
         return False
+    def play_dead(self, owner):
+        epoch = self.event_epoch
+        # robotd samples the twist on its control tick. Prime a zero before the skill.
+        self.robot.request('robot.move', ZERO_TWIST)
+        primed_at = self.clock()
+        time.sleep(.04)
+        self.events()
+        if self.failure or self.real or self.event_epoch != epoch:
+            raise ActionRefused(self.failure or '实体手柄已接管')
+        self.robot.request('robot.do', {'skill':'play_dead'})
+        now = self.clock()
+        self.owner, self.deadline = owner, None
+        self.still_until = now + PLAY_DEAD_HOLD_MS / 1000
+        self.local_pulse_at = primed_at + PLAY_DEAD_PULSE
+        return {**self.status(), 'play_dead_hold_ms':PLAY_DEAD_HOLD_MS, 'play_dead_local':True}
+    def advance_play_dead(self):
+        due = self.local_pulse_at
+        now = self.clock()
+        if due is None or now < min(due, self.still_until):
+            return None
+        reason = None
+        if now - (due - PLAY_DEAD_PULSE) >= .3:
+            reason = '装死零速输入超时，动作未重发'
+        elif now < self.still_until:
+            try:
+                self.robot.notify([('robot.move', ZERO_TWIST)])
+                self.local_pulse_at = now + PLAY_DEAD_PULSE
+                return None
+            except (OSError, ValueError) as exc:
+                self.robot.close()
+                self.owner, self.deadline = None, None
+                self.reset()
+                return self.status(False, '装死输入中断：'+str(exc))
+        self.still_until, self.local_pulse_at = 0., None
+        if self.deadline is None:
+            self.owner = None
+        return self.status(reason is None, reason)
     def frame(self, data):
         if not isinstance(data,dict) or set(data) != {'axes','buttons'}:
             raise ValueError('手柄帧字段无效')
@@ -155,7 +212,10 @@ class Input:
             raise ValueError('按键字段无效')
         return axes, set(buttons)
     def command(self, request):
-        if not isinstance(request,dict) or set(request)-{'action','owner','frame','context'}:
+        if not isinstance(request,dict):
+            raise ValueError('输入命令无效')
+        allowed = {'action','owner','skill'} if request.get('action') == 'skill' else {'action','owner','frame','context'}
+        if set(request) - allowed:
             raise ValueError('输入命令无效')
         owner, action = request.get('owner'), request.get('action')
         if action == 'reset' and set(request)=={'action'}:
@@ -168,6 +228,29 @@ class Input:
             if owner == self.owner:
                 self.release(takeover=bool(self.real))
             return self.status()
+        if action == 'skill':
+            if set(request) != {'action','owner','skill'} or not isinstance(request['skill'], str):
+                raise ValueError('动作请求无效')
+            self.events()
+            if (self.failure or self.real or self.owner not in (None, owner)
+                    or self.deadline is not None or self.local_pulse_at is not None):
+                return self.status(False, self.failure or '手柄正在控制，请先松开输入')
+            if request['skill'] == 'play_dead':
+                return self.play_dead(owner)
+            epoch = self.event_epoch
+            report = self.robot.request('robot.skills')
+            available = {row.get('name') for row in report.get('skills', []) if isinstance(row, dict)}
+            available.update(name for name in report.get('built_in', []) if isinstance(name, str))
+            for row in report.get('expressions', []):
+                if isinstance(row, dict):
+                    available.update(name for name in (row.get('skill'), row.get('silent_skill')) if isinstance(name, str))
+            if request['skill'] not in available:
+                return self.status(False, '当前固件未提供此动作')
+            self.events()
+            if self.failure or self.real or self.event_epoch != epoch:
+                return self.status(False, self.failure or '实体手柄已接管')
+            self.robot.request('robot.do', {'skill':request['skill']})
+            return self.status()
         if action != 'state':
             raise ValueError('输入命令无效')
         axes, buttons = self.frame(request.get('frame'))
@@ -175,10 +258,23 @@ class Input:
         if self.failure or self.real:
             return self.status(False, self.failure or '实体手柄已接管；网页输入已丢弃')
         if self.owner is not None and self.owner != owner:
-            return self.status(False, '另一网页正在控制；等待其释放输入')
+            idle = self.deadline is None and self.local_pulse_at is None
+            if idle:
+                # A refreshed page gets a new id. The old one is not driving.
+                self.release()
+            elif not any(axes.values()) and buttons <= {'rs', 'guide'}:
+                # Voice is one edge, not the sticks. Do not take the other page's pad.
+                if buttons & {'rs', 'guide'}:
+                    self.robot.request('robot.voice')
+                return self.status()
+            else:
+                return self.status(False, '另一网页正在控制；等待其释放输入')
         self.owner = owner
         event_epoch = self.event_epoch
         active = bool(buttons) or any(axes.values())
+        if buttons or any(value for key, value in axes.items() if key not in ('lt', 'rt')):
+            self.still_until = 0.
+            self.local_pulse_at = None
         self.deadline = self.clock() + .6 if active else None
         context = request.get('context') or {}
         settings = context.get('settings') or {}
@@ -313,10 +409,19 @@ def run(path):
                 output({'event':'status','payload':control.status()})
         control.events=drain_events
         while True:
-            timeout = None if control.deadline is None else max(0,control.deadline-control.clock())
+            now = control.clock()
+            waits = []
+            if control.deadline is not None:
+                waits.append(control.deadline - now)
+            if control.local_pulse_at is not None:
+                waits.append(min(control.local_pulse_at, control.still_until) - now)
+            timeout = None if not waits else max(0, min(waits))
             events = selector.select(timeout)
             # Process every pending kernel notification before any web command.
             drain_events()
+            update = control.advance_play_dead()
+            if update is not None:
+                output({'event':'status','payload':update})
             if control.expired():
                 output({'event':'status','payload':control.status(reason='输入租期已结束；旧动作已清除')})
             if not any(key.data == 'input' for key, _ in events):

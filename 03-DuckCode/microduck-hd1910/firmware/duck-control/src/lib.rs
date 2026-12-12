@@ -12,6 +12,8 @@ pub mod fall;
 pub mod feetech;
 pub mod feetech_snapshot;
 pub mod hardware;
+#[cfg(target_os = "linux")]
+pub mod linux_uart;
 pub mod imu;
 pub mod lsm6;
 pub mod io;

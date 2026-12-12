@@ -1,17 +1,21 @@
 //! Bobo, the duck's voice call.
 //!
-//! The reference device opens a socket, says hello, then streams 60 ms Opus frames while
-//! it listens and plays the server's Opus while it speaks. This crate is that client.
-//! The gamepad only decides *when* — see `padd`, which raises `robot.voice` on the two
-//! buttons nothing else uses.
+//! R3 / Guide still raise `robot.voice` in this process. The microphone, speaker
+//! and Xiaozhi websocket live in `xiaozhi-bobotd` (py-xiaozhi). This crate
+//! forwards the button and mirrors call status for the console and head motion.
 
+#[allow(dead_code)]
 mod audio;
 mod expression;
 mod identity;
 mod keywords;
 mod machine;
+#[allow(dead_code)]
 mod ota;
+mod python_bridge;
+#[allow(dead_code)]
 mod protocol;
+#[allow(dead_code)]
 mod session;
 
 pub use expression::{
@@ -24,4 +28,4 @@ pub use keywords::{
     PresetGesture, PRESET_OFFSET_LIMIT,
 };
 pub use machine::Phase;
-pub use session::{phase_code, run, SessionConfig};
+pub use python_bridge::{phase_code, run, SessionConfig};

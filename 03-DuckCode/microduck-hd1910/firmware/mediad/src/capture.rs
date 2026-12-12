@@ -422,9 +422,33 @@ impl Capture {
         let seed_pad = selector
             .request_pad_simple("sink_%u")
             .context("discovery selector pad")?;
+        // Allwinner VIN delivers NV12 and rejects the UYVY the rest of the
+        // pipeline reads. Pin the camera to NV12, then convert into the
+        // selector, which is already fixed to UYVY by the discovery source.
+        let spec = caps.structure(0).context("capture caps")?;
+        let nv12 = gst::Caps::builder("video/x-raw")
+            .field("format", "NV12")
+            .field("width", spec.get::<i32>("width").unwrap_or(1280))
+            .field("height", spec.get::<i32>("height").unwrap_or(720))
+            .field(
+                "framerate",
+                spec.get::<gst::Fraction>("framerate")
+                    .unwrap_or_else(|_| gst::Fraction::new(30, 1)),
+            )
+            .build();
+        let nv12_filter = gst::ElementFactory::make("capsfilter")
+            .property("caps", &nv12)
+            .build()?;
+        let convert = gst::ElementFactory::make("videoconvert").build()?;
+        pipeline.add_many([&nv12_filter, &convert])?;
         source
             .static_pad("src")
             .context("camera source pad")?
+            .link(&nv12_filter.static_pad("sink").context("nv12 caps sink")?)?;
+        nv12_filter.link(&convert)?;
+        convert
+            .static_pad("src")
+            .context("capture convert src")?
             .link(&camera_pad)?;
         seed_caps
             .static_pad("src")
