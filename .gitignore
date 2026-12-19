@@ -39,6 +39,7 @@ checkpoints/
 # Reference clones / local scratch (not product source)
 03-DuckCode/microduck-hd1910/firmware/cankao/
 2026-11-15/
+2026-11-15/shipping-checklist/
 
 # Environment files
 .env
@@ -48,6 +49,10 @@ venv/
 # Temporary files
 *.tmp
 *.log
+.tmp-uinput-build/
+.tmp-*
+uinput.ko
+_diskcheck_tmp.txt
 
 # Local backups
 .backup/
