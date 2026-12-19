@@ -1,0 +1,16 @@
+# Duck/Linux slice of py-xiaozhi. No PyQt GUI, no Sherpa wake-word, no PyInstaller.
+numpy==1.26.4
+sounddevice>=0.4.4
+soxr==0.5.0.post1
+opuslib==3.0.1
+websockets==11.0.3
+aiohttp==3.12.13
+requests==2.32.3
+cryptography==44.0.1
+colorlog==6.9.0
+psutil==7.0.0
+python-dateutil==2.9.0.post0
+packaging==25.0
+py-machineid==0.8.0
+paho-mqtt==2.1.0
+webrtcvad-wheels==2.0.14

@@ -12,7 +12,7 @@
 # Orange Pi Zero 2W: free UART0 (pins 8/10) from serial console, apb2-300m
 # for Feetech 1 Mbps, aic3104-h616 audio + mixer. Do not load
 # sun50i-h616-disable-uart0.
-# Orange Pi Zero 3W (A733): free UART0, sunxi_dump CCU 160 MHz + uart0-160m
+# Orange Pi Zero 3W (A733): free UART0, sunxi_dump CCU 96 MHz + uart0-160m
 # overlay. Do not load apb2-300m (that is H616). IMX219 capture comes from
 # deploy/opi3w-camera: GStreamer 1.26, an ISP-aware v4l2src, and a mediad
 # that asks the sensor for NV12.
@@ -504,6 +504,19 @@ orangepi_strip_uart0_console() {
             fi
             NEED_REBOOT=1
         fi
+        # boot.cmd defaults earlycon=on, which puts earlyprintk on UART0
+        # (0x02500000), the same wires as the Feetech bus. An IMU that drives
+        # the line at power-on stalls that console: no SSH, and robotd never
+        # reaches the greet. orangepiEnv is imported after the default.
+        if ! grep -qx 'earlycon=off' /boot/orangepiEnv.txt; then
+            if grep -q '^earlycon=' /boot/orangepiEnv.txt; then
+                sed -i 's/^earlycon=.*/earlycon=off/' /boot/orangepiEnv.txt
+            else
+                echo 'earlycon=off' >> /boot/orangepiEnv.txt
+            fi
+            say "关闭 earlycon，启动日志不再打进舵机串口"
+            NEED_REBOOT=1
+        fi
     fi
 }
 
@@ -585,7 +598,7 @@ orangepi_a733_uart1m() {
         NEED_REBOOT=1
     fi
     if ! command -v setserial >/dev/null 2>&1; then
-        say "安装 setserial（uart-ng 必须靠 baud_base=10000000 才能分出 1 Mbps）"
+        say "安装 setserial（uart-ng 必须靠 baud_base=6000000 才能同时分出 1 Mbps 和 1.5 Mbps）"
         apt-get update -qq || true
         apt-get install -y -qq setserial || warn "没能安装 setserial"
     fi
@@ -597,11 +610,20 @@ orangepi_a733_uart1m() {
         warn "本地没有 A733 UART 160 MHz 脚本，跳过开机写 CCU"
         return 0
     fi
-    say "安装开机写 CCU apb-uart=160 MHz（sunxi_dump + 重绑 uart-ng + setserial）"
+    say "安装开机写 CCU apb-uart=96 MHz（舵机 1 Mbps 与蓝牙 1.5 Mbps 同时精确）"
     install -m 755 "$src" /usr/local/sbin/orangepi-a733-apb-uart-160m.sh
     install -m 644 "$unit" /etc/systemd/system/orangepi-a733-apb-uart-160m.service
+    preload_line=""
+    if [ -f "$DEPLOY/a733-uart96-preload.c" ]; then
+        mkdir -p /usr/local/lib
+        if gcc -shared -fPIC -O2 -o /usr/local/lib/liba733-uart96.so "$DEPLOY/a733-uart96-preload.c" -ldl; then
+            preload_line="Environment=LD_PRELOAD=/usr/local/lib/liba733-uart96.so"
+        else
+            warn "没能编译 96 MHz 兼容库。现有 robotd 仍会把时钟写回 160 MHz，蓝牙控制器会消失"
+        fi
+    fi
     mkdir -p /etc/systemd/system/robotd.service.d
-    cat > /etc/systemd/system/robotd.service.d/20-a733-uart1m.conf <<'EOF'
+    cat > /etc/systemd/system/robotd.service.d/20-a733-uart1m.conf <<EOF
 [Unit]
 After=orangepi-a733-apb-uart-160m.service
 Wants=orangepi-a733-apb-uart-160m.service
@@ -609,14 +631,16 @@ Wants=orangepi-a733-apb-uart-160m.service
 [Service]
 # 单元文件里 ProtectKernelTunables=yes 会把 /sys 做成只读，CCU 写不进去。
 ProtectKernelTunables=no
+# 已发布的 robotd 仍写 160 MHz / baud_base 10 MHz。兼容库把它改成 96 MHz / 6 MHz。
+${preload_line}
 # serialport 设波特率可能把 baud_base 改回 1.5M；开机先 setserial，与手动修复同一顺序。
-ExecStartPre=-/bin/sh -c 'command -v setserial >/dev/null && [ -c /dev/ttyS0 ] && setserial /dev/ttyS0 baud_base 10000000'
+ExecStartPre=-/bin/sh -c 'command -v setserial >/dev/null && [ -c /dev/ttyS0 ] && setserial /dev/ttyS0 baud_base 6000000'
 EOF
     systemctl daemon-reload || true
     systemctl enable orangepi-a733-apb-uart-160m.service >/dev/null 2>&1 || \
         warn "没能 enable orangepi-a733-apb-uart-160m"
     if /usr/local/sbin/orangepi-a733-apb-uart-160m.sh; then
-        say "当前会话已把 apb-uart 写到 160 MHz 并重绑 UART0"
+        say "当前会话已把 apb-uart 写到 96 MHz"
     else
         warn "当场写 CCU 失败，重启后由服务再试"
     fi
@@ -772,6 +796,15 @@ install_gamesir_bridge() {
     mkdir -p /etc/modules-load.d
     echo uinput > /etc/modules-load.d/gamesir-xbox.conf
     chmod 644 /etc/modules-load.d/gamesir-xbox.conf
+    ko="$DEPLOY/uinput-5.15.147-sun60iw2.ko"
+    if [ -s "$ko" ] && [ "$(uname -r)" = "5.15.147-sun60iw2" ]; then
+        mkdir -p "/lib/modules/$(uname -r)/kernel/drivers/input/misc"
+        install -m 644 "$ko" "/lib/modules/$(uname -r)/kernel/drivers/input/misc/uinput.ko"
+        depmod -a || warn "depmod 失败，开机可能找不到 uinput"
+    fi
+    if [ -f "$DEPLOY/ensure-uinput.sh" ]; then
+        install -m 755 "$DEPLOY/ensure-uinput.sh" /usr/local/sbin/ensure-uinput.sh
+    fi
     install -m 755 "$bridge_bin" /usr/local/sbin/gamesir-xboxd
     if [ -f "$ROOT/gamepad-r7/gamesir-xbox-status" ]; then
         install -m 755 "$ROOT/gamepad-r7/gamesir-xbox-status" /usr/local/sbin/gamesir-xbox-status
@@ -779,6 +812,11 @@ install_gamesir_bridge() {
         install -m 755 "$ROOT/packaging/gamepad-r7/gamesir-xbox-status" /usr/local/sbin/gamesir-xbox-status
     fi
     install -m 644 "$unit_src" /etc/systemd/system/gamesir-xboxd.service
+    if [ -f "$DEPLOY/gamesir-xboxd-uinput.conf" ]; then
+        mkdir -p /etc/systemd/system/gamesir-xboxd.service.d
+        install -m 644 "$DEPLOY/gamesir-xboxd-uinput.conf" \
+            /etc/systemd/system/gamesir-xboxd.service.d/uinput.conf
+    fi
     if [ -n "$rules_src" ]; then
         install -m 644 "$rules_src" /etc/udev/rules.d/70-gamesir-xbox-bridge.rules
         udevadm control --reload-rules 2>/dev/null || true
@@ -790,16 +828,42 @@ install_gamesir_bridge() {
         warn "gamesir-xboxd 未能立即启动（可在手柄连上后再 systemctl start）"
 }
 
-# bluetoothd has no controller until hci0 exists. On this radio that node shows
-# up about 73s after boot, when aic-bluetooth attaches it. Restarting
+# bluetoothd has no controller until hci0 exists. aic-bluetooth.service opens
+# the UART only after the AIC8800 BT core is powered. Restarting
 # bluetooth.service while the kernel still holds hci0 leaves
 # "No default controller available" until a full reboot, so this only starts
 # the units and then uses `bluetoothctl power on`.
+install_aic_bluetooth_boot() {
+    if [ ! -x /usr/bin/hciattach_opi ] && [ ! -x /usr/bin/hciattach_opi.real ]; then
+        warn "没有 hciattach_opi，跳过开机挂蓝牙"
+        return 0
+    fi
+    if [ ! -e /usr/bin/hciattach_opi.real ]; then
+        if ! dpkg-divert --local --rename --divert /usr/bin/hciattach_opi.real --add /usr/bin/hciattach_opi; then
+            mv /usr/bin/hciattach_opi /usr/bin/hciattach_opi.real || {
+                warn "没法挪开原来的 hciattach_opi"
+                return 0
+            }
+        fi
+    fi
+    if [ ! -f "$DEPLOY/aic-bluetooth-attach.sh" ] || [ ! -f "$DEPLOY/aic-bluetooth.service" ] || [ ! -f "$DEPLOY/hciattach_opi-defer-aic.sh" ]; then
+        warn "本地没有 deploy/aic-bluetooth*，跳过开机挂蓝牙"
+        return 0
+    fi
+    install -m 755 "$DEPLOY/hciattach_opi-defer-aic.sh" /usr/bin/hciattach_opi
+    install -m 755 "$DEPLOY/aic-bluetooth-attach.sh" /usr/local/sbin/aic-bluetooth-attach.sh
+    install -m 644 "$DEPLOY/aic-bluetooth.service" /etc/systemd/system/aic-bluetooth.service
+    systemctl daemon-reload || true
+    systemctl enable aic-bluetooth.service >/dev/null 2>&1 || warn "没能 enable aic-bluetooth"
+    say "蓝牙改为等控制器上电后再挂 ttyS1"
+}
+
 ensure_bluetooth_controller() {
     if ! command -v bluetoothctl >/dev/null 2>&1; then
         warn "没有 bluetoothctl，跳过蓝牙控制器"
         return 0
     fi
+    install_aic_bluetooth_boot
     if systemctl list-unit-files --no-legend aic-bluetooth.service 2>/dev/null | grep -q '^aic-bluetooth.service'; then
         systemctl start aic-bluetooth.service >/dev/null 2>&1 || true
     fi
@@ -1371,7 +1435,7 @@ if [ "$BOARD" = orangepi ]; then
     echo "  Orange Pi Zero 2W：UART0=/dev/ttyS0，user_overlays 含 apb2-300m aic3104-h616"
 fi
 if [ "$BOARD" = orangepi3w ]; then
-    echo "  Orange Pi Zero 3W：UART0=/dev/ttyS0，CCU 160 MHz，overlays=i2c0，user_overlays 含 uart0-160m aic3104"
+    echo "  Orange Pi Zero 3W：UART0=/dev/ttyS0，CCU 96 MHz，overlays=i2c0，user_overlays 含 uart0-160m aic3104"
 fi
 echo
 echo "手柄配对（盖世小鸡 Nova 2 Lite：Home+X 后 Home+截图快闪）："

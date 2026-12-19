@@ -38,9 +38,11 @@ ssh root@192.168.1.152 "sed -i 's/\r$//' /tmp/apply-r18-robotd-toml.sh && sh /tm
 
 ## 近期改动
 
+- 配网：Zero 3W 用 `hostapd` 开热点；扫描走 `iw`；页面可重新扫描或手填 SSID。家庭网由 `microduck-wpa.service` 保持，并可按优先级保存多个账号。
+- Zero 3W 串口时钟改为 96 MHz、`baud_base` 6000000，舵机 1 Mbps 与蓝牙 1.5 Mbps 同时精确。蓝牙等 AIC 上电后再挂 UART1。`earlycon=off`。没有控制器时不要 `systemctl restart bluetooth`。
+- BoBo 语音由 `firmware/deploy2tf/xiaozhi-bobotd` 的 py-xiaozhi 通话；AIC3104 收发都用 48000 Hz；多个 WebSocket 地址每个试 3 秒并轮询。
 - 中控顶栏四个入口：硬件测试、舵机编号、调试、运行。前两个会停掉 `robotd`，用板上串口看 IMU、麦克风和喇叭，或扫描并改舵机编号。不另接 URT 调试板。
 - 手机 APK 增加「网上」UDP 手柄，对应板上的 `netpadd`。鸭子也可以跑 `firmware/console/mobile_web.py`，浏览器打开 `http://鸭子IP:8091/`。该页的 AI 标签还没有接上语音。
-- Zero 3W（A733）的 1 Mbps 由安装脚本固化，步骤在 [R18-使用方法.md](firmware/R18-使用方法.md)。蓝牙没有控制器时整机重启，不要 `systemctl restart bluetooth`。
 - Windows 上检测舵机回应：运行 [firmware/tools/feetech_bus_scan.py](firmware/tools/feetech_bus_scan.py)。
 
 ## 从源码使用

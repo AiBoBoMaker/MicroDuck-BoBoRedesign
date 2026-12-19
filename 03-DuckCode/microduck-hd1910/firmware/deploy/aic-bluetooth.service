@@ -1,0 +1,16 @@
+[Unit]
+Description=Attach AIC8800 Bluetooth after the controller is powered
+After=bluetooth.service orangepi-hardware-optimize.service
+Wants=bluetooth.service
+Before=btd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/aic-bluetooth-attach.sh
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=180
+StartLimitBurst=8
+
+[Install]
+WantedBy=multi-user.target

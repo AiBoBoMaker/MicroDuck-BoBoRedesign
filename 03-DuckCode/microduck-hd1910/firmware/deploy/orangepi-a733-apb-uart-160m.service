@@ -1,5 +1,5 @@
 [Unit]
-Description=A733 apb-uart 160 MHz for Feetech 1 Mbps
+Description=A733 apb-uart 96 MHz for Feetech 1 Mbps and Bluetooth 1.5 Mbps
 DefaultDependencies=no
 After=sysinit.target systemd-modules-load.service
 Before=basic.target serial-getty@ttyS0.service robotd.service

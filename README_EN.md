@@ -33,11 +33,14 @@ The shell models, HAT driver board, IMU module, and firmware versions come from 
 
 ## Recent changes
 
+- **Setup hotspot and home Wi-Fi.** NetworkManager SoftAP does not work on the Zero 3W radio. With no saved home network, `hostapd` plus `dnsmasq` opens `Microduck` / `12345678`; the page is still http://10.42.0.1:8088. Scanning uses `iw`. The page can rescan or take a typed SSID, and the connect form is no longer nested. After a join, `microduck-wpa.service` keeps the station up so leaving the setup page does not drop Wi-Fi. Several home networks can be stored; the higher `autoconnect-priority` wins when it is visible.
+- **Zero 3W UART and Bluetooth.** The shared APB UART clock is now **96 MHz** with `baud_base` **6000000**, so servo UART0 at 1 Mbps and Bluetooth UART1 at 1.5 Mbps both divide exactly. The earlier 160 MHz setting fitted the servos only, and the Bluetooth controller disappeared. `aic-bluetooth` waits until the AIC Bluetooth core is powered before attaching `/dev/ttyS1`. `earlycon=off` keeps boot logs off the servo bus so an IMU that drives the line at power-on does not stall SSH. Do not `systemctl restart bluetooth` when the controller is missing.
+- **BoBo voice via py-xiaozhi.** The call runs in `xiaozhi-bobotd`. R3 / Guide still go through `robotd`. AIC3104 capture and playback share one clock, so both ends are pinned to **48000 Hz** at start. If several WebSocket URLs are configured, each attempt lasts **3 seconds**, then the next URL is tried, and the list repeats until the call connects or is hung up.
+- **GameSir pad.** This 5.15.147-sun60iw2 kernel is given `uinput` so `gamesir-xboxd` can load at boot and `padd` can see the pad as an Xbox device.
 - **Four console entries.** The top bar switches among hardware test, servo numbering, debug, and run. Hardware test and numbering stop `robotd` and use the board's servo UART. The test shows IMU attitude, microphone level, and the speaker quack. Numbering scans that bus, writes IDs, swaps two servos when the target ID is taken, and can store the current position of one servo as 2048. A separate Feetech URT board is not required.
 - **Phone.** The APK “Network” page sends official gamepad state to `netpadd` on the duck over UDP. It does not run at the same time as the Bluetooth GameSir page. The talk button still sends R3. The duck can also run `firmware/console/mobile_web.py`; a phone browser opens `http://<duck-ip>:8091/`. The AI tab on that page is not connected to the voice service yet.
-- **Orange Pi Zero 3W (A733).** The servo bus is still UART0 `/dev/ttyS0` at 1 Mbps. The install script selects this board from the device tree, sets the APB UART clock to 160 MHz at boot, then sets `baud_base` to 10000000. Do not reuse the Zero 2W `apb2-300m` overlay. If the sound-card device tree changes, or Bluetooth has no controller, the script reboots the board. Do not `systemctl restart bluetooth` when the controller is missing.
 - **Seeing which servos answer on Windows.** Run `03-DuckCode/microduck-hd1910/firmware/tools/feetech_bus_scan.py`. It asks IDs 0–253 through the USB servo board and leaves the result in a window. It does not move a servo. On the duck itself, use `firmware/tools/bus_monitor.py --scan` after stopping `robotd`.
-- **Shell.** The face is now the IMX219 camera version, `脸-IMX219.stl`. The body set adds a banana-shaped PCB latch and a battery back plate for a 1.6 mm Hub. The older HD-1910 STL set and the repo-root `0位支架.stp` are no longer in the repository.
+- **Shell.** The face is now the IMX219 camera version, `脸-IMX219.stl`. The body set adds a banana-shaped PCB latch. The battery bay is now `电池仓_加厚卡扣_HUB优化_IMU定位_香蕉板优化.stl`. The older `电池背板-香蕉板加强-支持1.6mmHUB.stl` has been replaced. The older HD-1910 STL set and the repo-root `0位支架.stp` are no longer in the repository.
 
 ## Goals
 
@@ -84,7 +87,7 @@ The models are split by servo type, and **the two sets are not interchangeable**
 - **`01-XL330-M288-T/`** — STLs for the original Dynamixel XL330-M288-T. Filenames carry quantities (e.g. `左脚x1.stl`, `大腿固定件x2.stl`, `舵盘x4.stl`); 28 STL files in total. `CHANGELOG.md` records the assembly and structural changes dated 2026-09-19.
 - **`02-HD-1910-C001/`** — STLs for the Feetech HD-1910-C001, the current validated variant.
   - `stl模型/`: models grouped by color/material — `TPU部分/` (feet soles, pulleys), `支撑部分/`, `橙色部分/`, `躯体部分/`, `黑色部分/`;
-  - `支撑部分/脸-IMX219.stl` is the IMX219 camera face. `躯体部分/banana_pcb_locker_香蕉形PCB锁扣.stl` is the banana-shaped PCB latch. `躯体部分/电池背板-香蕉板加强-支持1.6mmHUB.stl` is the battery back plate for a 1.6 mm Hub;
+  - `支撑部分/脸-IMX219.stl` is the IMX219 camera face. `躯体部分/banana_pcb_locker_香蕉形PCB锁扣.stl` is the banana-shaped PCB latch. `躯体部分/电池仓_加厚卡扣_HUB优化_IMU定位_香蕉板优化.stl` is the thicker-latch battery bay with Hub, IMU location, and banana-board fit;
   - Printing: shell parts in PLA/PETG, 0.2 mm layers, ≥20% infill; TPU parts 85A–95A, 15%–20% infill; tree supports recommended. See that directory's README for details.
 
 ### 02-PCB — Circuit Boards

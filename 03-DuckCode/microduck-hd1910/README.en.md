@@ -40,9 +40,11 @@ Training uses an NVIDIA GPU and Linux / WSL2. Install Git and [uv](https://docs.
 
 ## Recent changes
 
+- Setup: the Zero 3W hotspot is `hostapd`. Scanning uses `iw`. The page can rescan or take a typed SSID. `microduck-wpa.service` keeps home Wi-Fi up, and several saved networks can be ranked by priority.
+- Zero 3W UART clock is 96 MHz with `baud_base` 6000000, so servo 1 Mbps and Bluetooth 1.5 Mbps are both exact. Bluetooth attaches UART1 only after the AIC core is powered. `earlycon=off`. Do not `systemctl restart bluetooth` when the controller is missing.
+- BoBo voice is the py-xiaozhi client in `firmware/deploy2tf/xiaozhi-bobotd`. AIC3104 capture and playback both use 48000 Hz. Several WebSocket URLs are tried for 3 seconds each, in rotation.
 - The console top bar has four entries: hardware test, servo numbering, debug, and run. The first two stop `robotd` and use the board UART to check the IMU, microphone, and speaker, or to scan and renumber servos. A separate URT board is not required.
 - The phone APK adds a “Network” UDP gamepad, which talks to `netpadd` on the duck. The duck can also run `firmware/console/mobile_web.py`; a browser opens `http://<duck-ip>:8091/`. The AI tab on that page is not connected to voice yet.
-- The Zero 3W (A733) 1 Mbps servo bus is set up by the install script. Steps are in [R18-使用方法.md](firmware/R18-使用方法.md). If Bluetooth has no controller, reboot the board; do not `systemctl restart bluetooth`.
 - On Windows, check which servos answer by running [firmware/tools/feetech_bus_scan.py](firmware/tools/feetech_bus_scan.py).
 
 ## Using the source

@@ -1,0 +1,13 @@
+[Unit]
+Description=Microduck saved home Wi-Fi
+After=sys-subsystem-net-devices-wlan0.device
+Wants=sys-subsystem-net-devices-wlan0.device
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/microduck-wpa-stay.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

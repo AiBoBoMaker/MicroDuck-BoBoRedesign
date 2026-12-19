@@ -33,11 +33,14 @@
 
 ## 近期改动
 
+- **配网热点与家庭 Wi-Fi。** Zero 3W 上 NetworkManager 的 SoftAP 不可用。没有保存的家庭网时，用 `hostapd` + `dnsmasq` 开热点 `Microduck` / `12345678`，页面仍是 http://10.42.0.1:8088。扫描改走 `iw`，页面可重新扫描，也可以手填名称；提交表单不再套一层 form。连上家里网后，由独立的 `microduck-wpa.service` 保持连接，配网进程退出不会把 Wi-Fi 一起杀掉。可以保存多个家庭网，`autoconnect-priority` 更高的优先连上。
+- **香橙派 Zero 3W 串口与蓝牙。** APB UART 时钟改为 **96 MHz**，`baud_base` 设成 **6000000**：舵机 UART0 的 1 Mbps 和蓝牙 UART1 的 1.5 Mbps 都能整除。原先 160 MHz 只能对准舵机，蓝牙控制器会消失。开机 `aic-bluetooth` 等 AIC 蓝牙核上电后再挂 `/dev/ttyS1`。`earlycon=off`，启动日志不再打进舵机总线，插着 IMU 开机才不会把这条总线堵住。没有控制器时不要 `systemctl restart bluetooth`。
+- **BoBo 语音改由 py-xiaozhi。** 通话走独立进程 `xiaozhi-bobotd`，R3 / 菜单键仍经 `robotd` 接通或挂断。AIC3104 采集和播放共用时钟，启动时把输入、输出都锁成 **48000 Hz**。配置里有多个 WebSocket 地址时，每个地址试 **3 秒**，失败就换下一个并反复轮询，直到接通或再按一次挂断。
+- **盖世小鸡。** 这块 5.15.147-sun60iw2 内核补上 `uinput`，`gamesir-xboxd` 开机加载，实体手柄才能被 `padd` 认成 Xbox 手柄。
 - **中控四个入口。** 顶栏互斥切换：硬件测试、舵机编号、调试、运行。硬件测试和舵机编号会停掉 `robotd`，改用板上的舵机串口。硬件测试看 IMU 姿态、麦克风电平和喇叭鸭叫。舵机编号在这条总线上扫描、改号；目标编号已被占用时对调那两颗，也可以把单颗当前位置写成 2048。不另接飞特 URT 调试板。
 - **手机。** APK 的「网上」页用 UDP 把官方手柄状态发给鸭子上的 `netpadd`，和蓝牙盖世小鸡页互斥。对话键仍发 R3。鸭子上还可以跑 `firmware/console/mobile_web.py`，手机浏览器打开 `http://鸭子IP:8091/`。这一页的 AI 标签还没有接上语音服务。
-- **香橙派 Zero 3W（A733）。** 舵机总线仍是 UART0 `/dev/ttyS0`、1 Mbps。安装脚本按设备树选择这块板，开机把 APB 串口时钟收到 160 MHz，再把 `baud_base` 设成 10000000。不要套用 Zero 2W 的 `apb2-300m`。声卡设备树有改动，或蓝牙没有控制器时，脚本会重启整机；没有控制器时不要 `systemctl restart bluetooth`。
 - **Windows 上看舵机有没有回应。** 运行 `03-DuckCode/microduck-hd1910/firmware/tools/feetech_bus_scan.py`。它通过 USB 舵机板询问编号 0–253，结果留在窗口里，不会转动舵机。鸭子本机对应的是 `firmware/tools/bus_monitor.py --scan`，跑之前先停 `robotd`。
-- **外壳。** 脸换成 IMX219 摄像头版本 `脸-IMX219.stl`。躯体增加香蕉形 PCB 锁扣，电池背板加强到能装 1.6 mm Hub。HD-1910 的老版 STL 和仓库根上的 `0位支架.stp` 已从仓库移除。
+- **外壳。** 脸换成 IMX219 摄像头版本 `脸-IMX219.stl`。躯体增加香蕉形 PCB 锁扣；电池仓换成 `电池仓_加厚卡扣_HUB优化_IMU定位_香蕉板优化.stl`。旧的 `电池背板-香蕉板加强-支持1.6mmHUB.stl` 已换掉。HD-1910 的老版 STL 和仓库根上的 `0位支架.stp` 已从仓库移除。
 
 ## 项目目标
 
@@ -84,7 +87,7 @@ MicroDuck-BoBoRedesign/
 - **`01-XL330-M288-T/`** —— 适配原版 Dynamixel XL330-M288-T 的 STL。文件名带数量后缀（如 `左脚x1.stl`、`大腿固定件x2.stl`、`舵盘x4.stl`），共 28 个 STL 文件；目录内 `CHANGELOG.md` 记录了 2026-09-19 的装配与结构改进。
 - **`02-HD-1910-C001/`** —— 适配飞特 HD-1910-C001 的 STL，是当前主推且已验证打印装配的方案。
   - `stl模型/`：按颜色/材料分盘——`TPU部分/`（脚底、滑轮）、`支撑部分/`、`橙色部分/`、`躯体部分/`、`黑色部分/`；
-  - `支撑部分/脸-IMX219.stl`：IMX219 摄像头脸壳；`躯体部分/banana_pcb_locker_香蕉形PCB锁扣.stl`：香蕉形 PCB 锁扣；`躯体部分/电池背板-香蕉板加强-支持1.6mmHUB.stl`：配合 1.6 mm Hub 的电池背板；
+  - `支撑部分/脸-IMX219.stl`：IMX219 摄像头脸壳；`躯体部分/banana_pcb_locker_香蕉形PCB锁扣.stl`：香蕉形 PCB 锁扣；`躯体部分/电池仓_加厚卡扣_HUB优化_IMU定位_香蕉板优化.stl`：加厚卡扣、Hub、IMU 定位和香蕉板一体的电池仓；
   - 打印建议：外壳件 PLA/PETG、层高 0.2 mm、填充 ≥20%；TPU 件 85A–95A、填充 15%–20%；支撑建议树状支撑。详见该目录 README。
 
 ### 02-PCB —— 电路板
@@ -108,19 +111,19 @@ MicroDuck-BoBoRedesign/
 | 组成 | 内容 | 入口 |
 |------|------|------|
 | `firmware/` | Rust workspace：`robotd`、`bobo`（语音）、`padd`、`netpadd`（UDP 手柄）、`console`、`configd`、`btd`、`mediad`、`tofd`、`updaterd` 等 | `firmware/console/start.cmd` / `start.command` |
-| `firmware/bobo/` | BoBo 语音客户端：OTA/WebSocket、说话时头部表情、STT 关键词 → 预设/模型动作 | 中控「BoBo 语音」面板；`[bobo]` 写在 `/etc/robot/robotd.toml` |
+| `firmware/bobo/` | 早期 BoBo 语音（现已改由板上 `xiaozhi-bobotd` / py-xiaozhi 通话） | R3 仍经 `robotd` 的 `/run/xiaozhi-bobotd/control.sock` |
+| `firmware/deploy2tf/xiaozhi-bobotd/` | py-xiaozhi 语音进程：AIC3104 48 kHz、多地址 WebSocket 每 3 秒轮询 | `firmware/deploy2tf/xiaozhi-bobotd/README.md` |
 | `console-apk/` | Flutter 手机中控：内嵌桌面 console、蓝牙 HID 手柄（GameSir-Nova 2 Lite）、「网上」UDP 手柄 | `console-apk/README.md` |
 | `tools/` | 本地编译脚本 | `tools/build-firmware.sh` |
 | `LICENSES/` | `Apache-2.0.txt`、`Personal-NonCommercial.txt` | — |
 
 **BoBo 语音（近期重点）：**
 
-- R3 / 菜单键（及网页手柄 R3）接通/挂断；接通成功有两声提示音。
-- 说话时按 `llm.emotion` 做稀疏头部动作；中控可调幅度（0–200%，单轴硬限位 ±0.18 rad）。
-- 关键词表可在中控编辑，热更新到 `/var/lib/robot/bobo-keywords.json`（无需重启 `robotd`）。
-- Orange Pi 音频走 AIC3104 + duckmix；通话结束会恢复声卡，避免 LT/RT 叫声失效。
-- 通话起/挂断时的 `systemctl`、`amixer` 已移到阻塞线程池并设 10 秒上限，不再卡住 `/run/robotd.sock`：此前 duckmix 启停一慢，`padd` 就会 3 秒超时退出，表现为「按过 R3 后手柄按键全部失灵、再按也不能恢复」。
-- 喇叭输出**临时**改为 80%（DAC `PCM Playback Volume = 123/127`，约 −4 dB），通话开始前与挂断后都会应用；开机提示音与通话外的叫声仍由 `aic3104-init.sh` 设为满音量。恢复原音量改 `firmware/bobo/src/audio.rs` 的 `OPI_PLAYBACK_VOLUME`（改回 `"127,127"`）。
+- 当前通话由 `xiaozhi-bobotd` 里的 py-xiaozhi 完成。R3 / 菜单键（及网页手柄 R3）接通/挂断。
+- AIC3104 采集和播放锁在 48000 Hz，避免麦克风开着时喇叭按 44100 Hz 打开失败、通话接通却没有声音。
+- 主地址和备用 WebSocket 地址按 3 秒超时轮流尝试，直到连上或挂断。
+- 空闲时 Python 不占声卡；接通时停 `duckmix-capture`，挂断后再开，LT/RT 叫声可继续。
+- 说话时按 `llm.emotion` 做稀疏头部动作；关键词表可在中控编辑，热更新到 `/var/lib/robot/bobo-keywords.json`。
 
 **BoBoMaker 系统镜像与中控包：**
 

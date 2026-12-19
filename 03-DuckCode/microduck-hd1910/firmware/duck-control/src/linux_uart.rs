@@ -1,8 +1,11 @@
-//! Orange Pi Zero 3W (A733) Feetech 1 Mbps on UART0.
+//! Orange Pi Zero 3W (A733) Feetech 1 Mbps on UART0, sharing the clock with UART1.
 //!
 //! uart-ng caches uartclk at probe. Stock apb-uart is 24 MHz → Baud_base 1.5 MHz,
-//! which cannot divide 1 Mbps. CCU 0x02002538 = pll-peri0-480m / 3 = 160 MHz, then
-//! TIOCSSERIAL baud_base 10_000_000 so divisor 10 is 1 Mbps.
+//! which cannot divide 1 Mbps. CCU 0x02002538 muxes pll-peri0-480m; bits [4:0] are
+//! M and the divider is M+1. 0x04000004 is /5 = 96 MHz. Baud_base 6_000_000 then
+//! divides both 1 Mbps (divisor 6, servos) and 1.5 Mbps (divisor 4, AIC Bluetooth).
+//! 160 MHz (/3, 0x04000002) makes 1 Mbps exact but 1.5 Mbps is off by ~4.8%, and
+//! uart-ng rejects that clock, so `bluetoothctl power on` never sees a controller.
 //!
 //! Do not unbind/bind uart-ng here: bind returns I/O error on this kernel and can
 //! leave /dev/ttyS0 gone. setserial-equivalent ioctl is enough after the CCU poke.
@@ -14,9 +17,9 @@ use std::path::Path;
 
 const TTY_S0: &str = "/dev/ttyS0";
 const CCU_ADDR: &str = "0x02002538";
-const CCU_VAL: &str = "0x04000002";
+const CCU_VAL: &str = "0x04000004";
 const DUMP: &str = "/sys/class/sunxi_dump";
-const A733_FEETECH_BAUD_BASE: i32 = 10_000_000;
+const A733_FEETECH_BAUD_BASE: i32 = 6_000_000;
 const TIOCGSERIAL: libc::c_ulong = 0x541E;
 const TIOCSSERIAL: libc::c_ulong = 0x541F;
 
@@ -43,8 +46,8 @@ struct SerialStruct {
     iomap_base: libc::c_ulong,
 }
 
-/// Raise apb-uart to 160 MHz when sunxi_dump is present (A733). No-op elsewhere.
-pub fn poke_a733_apb_uart_160m() {
+/// Raise apb-uart to 96 MHz when sunxi_dump is present (A733). No-op elsewhere.
+pub fn poke_a733_apb_uart_96m() {
     let dump = Path::new(DUMP);
     if !dump.join("write").is_file() {
         return;
@@ -58,15 +61,15 @@ pub fn poke_a733_apb_uart_160m() {
     }
     let _ = fs::write(dump.join("dump"), CCU_ADDR);
     match fs::read_to_string(dump.join("dump")) {
-        Ok(after) if after.contains("04000002") || after.contains("4000002") => {
-            tracing::info!(ccu = %after.trim(), "A733 apb-uart CCU 160 MHz");
+        Ok(after) if after.contains("04000004") || after.contains("4000004") => {
+            tracing::info!(ccu = %after.trim(), "A733 apb-uart CCU 96 MHz");
         }
         Ok(after) => tracing::warn!(ccu = %after.trim(), "A733 apb-uart CCU write did not stick"),
         Err(e) => tracing::warn!(error = %e, "A733 apb-uart CCU readback failed"),
     }
 }
 
-/// Match `setserial /dev/ttyS0 baud_base 10000000` so termios 1 Mbps divides.
+/// Match `setserial /dev/ttyS0 baud_base 6000000` so termios 1 Mbps divides.
 ///
 /// Call this **after** `set_baud_rate`: serialport's termios setup can restore the
 /// driver's 1.5 MHz baud_base and undo an earlier ioctl.
@@ -90,7 +93,7 @@ pub fn apply_a733_baud_base(path: &str, fd: RawFd) {
             return;
         }
         if before == A733_FEETECH_BAUD_BASE {
-            tracing::info!(baud_base = before, "UART baud_base already 10 MHz");
+            tracing::info!(baud_base = before, "UART baud_base already 6 MHz");
             return;
         }
         serial.baud_base = A733_FEETECH_BAUD_BASE;
@@ -98,7 +101,7 @@ pub fn apply_a733_baud_base(path: &str, fd: RawFd) {
             tracing::warn!(
                 error = %std::io::Error::last_os_error(),
                 from = before,
-                "TIOCSSERIAL baud_base 10000000 failed"
+                "TIOCSSERIAL baud_base 6000000 failed"
             );
             return;
         }
@@ -116,7 +119,7 @@ pub fn prepare_feetech_tty_s0_before_open(path: &str) {
     if path != TTY_S0 {
         return;
     }
-    poke_a733_apb_uart_160m();
+    poke_a733_apb_uart_96m();
     let c_path = match std::ffi::CString::new(path) {
         Ok(s) => s,
         Err(_) => return,

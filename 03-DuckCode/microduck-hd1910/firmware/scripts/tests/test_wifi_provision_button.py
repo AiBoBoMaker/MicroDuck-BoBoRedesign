@@ -50,7 +50,18 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("kissqy", body.lower())
         self.assertIn("#e8ff47", body)
         self.assertIn("家里的网", body)
+        self.assertIn('action="/rescan"', body)
+        self.assertIn('action="/connect"', body)
+        # Nested forms break the Connect button on phones.
+        self.assertEqual(body.count("<form"), 2)
         self.assertNotIn("<script", body.lower())
+
+    def test_empty_scan_still_offers_rescan_and_manual_name(self):
+        body = MOD.page([], "")
+        self.assertIn("重新扫描", body)
+        self.assertIn('action="/rescan"', body)
+        self.assertIn("ssid_manual", body)
+        self.assertEqual(body.count("<form"), 2)
 
     def test_a_failure_and_a_success_look_different(self):
         failed = MOD.page([], "没有连上")
@@ -91,6 +102,24 @@ class HomeWifiTests(unittest.TestCase):
 
     def test_ethernet_alone_is_not_home_wifi(self):
         self.assertFalse(MOD.has_home_wifi("Wired:802-3-ethernet:\n"))
+
+
+class IwScanTests(unittest.TestCase):
+    def test_parse_iw_scan_keeps_ssid_and_signal(self):
+        text = (
+            "BSS aa:bb:cc:dd:ee:ff(on wlan0)\n"
+            "\tsignal: -48.00 dBm\n"
+            "\tcapability: ESS Privacy\n"
+            "\tSSID: 家里的网\n"
+            "\tRSN:\t * Version: 1\n"
+            "BSS 11:22:33:44:55:66(on wlan0)\n"
+            "\tsignal: -70.00 dBm\n"
+            "\tSSID: Microduck\n"
+        )
+        rows = MOD.parse_iw_scan(text)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], "家里的网")
+        self.assertIn("dBm", rows[0][1])
 
 
 if __name__ == "__main__":

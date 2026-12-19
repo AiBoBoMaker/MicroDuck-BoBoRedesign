@@ -470,11 +470,63 @@ audio_state=$(enable_board_audio | tail -n 1 || true)
 NEED_REBOOT=0
 say() { printf '==> %s\n' "$*"; }
 warn() { printf '注意: %s\n' "$*" >&2; }
+
+quiet_servo_earlycon() {
+    env=/boot/orangepiEnv.txt
+    if [ ! -f "$env" ]; then
+        return 0
+    fi
+    if grep -qx 'earlycon=off' "$env"; then
+        return 0
+    fi
+    if grep -q '^earlycon=' "$env"; then
+        sed -i 's/^earlycon=.*/earlycon=off/' "$env"
+    else
+        echo 'earlycon=off' >> "$env"
+    fi
+    say "关闭 earlycon。启动日志不再打进舵机串口，插着 IMU 开机才不会把这条总线堵住。"
+    NEED_REBOOT=1
+}
+
+install_aic_bluetooth_boot() {
+    if [ ! -x /usr/bin/hciattach_opi ] && [ ! -x /usr/bin/hciattach_opi.real ]; then
+        warn "没有 hciattach_opi，跳过开机挂蓝牙"
+        return 0
+    fi
+    if [ ! -e /usr/bin/hciattach_opi.real ]; then
+        if ! dpkg-divert --local --rename --divert /usr/bin/hciattach_opi.real --add /usr/bin/hciattach_opi; then
+            mv /usr/bin/hciattach_opi /usr/bin/hciattach_opi.real || {
+                warn "没法挪开原来的 hciattach_opi"
+                return 0
+            }
+        fi
+    fi
+    here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+    src=""
+    for cand in "$here/../deploy" "$here/deploy" /opt/microduck/firmware/deploy; do
+        if [ -f "$cand/aic-bluetooth-attach.sh" ]; then
+            src=$cand
+            break
+        fi
+    done
+    if [ -z "$src" ]; then
+        warn "旁边没有 deploy/aic-bluetooth-attach.sh，跳过开机挂蓝牙"
+        return 0
+    fi
+    install -m 755 "$src/hciattach_opi-defer-aic.sh" /usr/bin/hciattach_opi
+    install -m 755 "$src/aic-bluetooth-attach.sh" /usr/local/sbin/aic-bluetooth-attach.sh
+    install -m 644 "$src/aic-bluetooth.service" /etc/systemd/system/aic-bluetooth.service
+    systemctl daemon-reload || true
+    systemctl enable aic-bluetooth.service >/dev/null 2>&1 || warn "没能 enable aic-bluetooth"
+    say "蓝牙改为等控制器上电后再挂 ttyS1"
+}
+
 ensure_bluetooth_controller() {
     if ! command -v bluetoothctl >/dev/null 2>&1; then
         warn "没有 bluetoothctl，跳过蓝牙控制器"
         return 0
     fi
+    install_aic_bluetooth_boot
     if systemctl list-unit-files --no-legend aic-bluetooth.service 2>/dev/null | grep -q '^aic-bluetooth.service'; then
         systemctl start aic-bluetooth.service >/dev/null 2>&1 || true
     fi
@@ -517,6 +569,8 @@ ensure_bluetooth_controller() {
     NEED_REBOOT=1
 }
 
+quiet_servo_earlycon
+
 if [ "$audio_state" != CHANGED ]; then
     ensure_bluetooth_controller
 fi
@@ -525,7 +579,7 @@ if [ "$audio_state" = CHANGED ] || [ "$NEED_REBOOT" = 1 ]; then
     if [ "$audio_state" = CHANGED ]; then
         echo "声卡设备树已写入。正在重启，SSH 会断开。起来后 aplay -l 应能看到 aic3104。"
     else
-        echo "蓝牙控制器要整机重启才回得来。正在重启，SSH 会断开。起来后再 bluetoothctl power on。"
+        echo "earlycon 或蓝牙挂载要整机重启才生效。正在重启，SSH 会断开。起来后 aic-bluetooth.service 会等控制器上电再挂串口。"
     fi
     echo "不要 systemctl restart bluetooth。"
     reboot
