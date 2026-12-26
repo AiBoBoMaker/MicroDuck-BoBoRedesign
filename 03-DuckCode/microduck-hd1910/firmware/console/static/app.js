@@ -319,7 +319,7 @@ async function poll(){
   }finally{polling=false;setTimeout(poll,100);}
 }
 async function init(){
-  const r=await fetch('/api/config');cfg=await r.json();initControlSession(cfg);window.__boboConfig=cfg;text('console-version',`Console v${cfg.version} · 本地运行`);controls=new ControlPanel(cfg,$('control-panel'));servicePanel=new ServicePanel(cfg,choose);mountBoBoMaker();new SystemLogPanel();
+  const r=await fetch('/api/config');cfg=await r.json();initControlSession(cfg);window.__boboConfig=cfg;text('console-version',`Console v${cfg.version} · 本地运行`);controls=new ControlPanel(cfg,$('control-panel'));servicePanel=new ServicePanel(cfg,choose);mountBoBoMaker(controls);new SystemLogPanel();
   if(cfg.service_enabled)fourPages=new FourPageConsole(cfg,{servicePanel,controls,notify});
   poseSnapshot=new PoseSnapshotPanel({getSnapshot:()=>shown||latest,getConfig:()=>cfg,notify});
   document.querySelector('main footer').before($('diagnostics'));refreshCameraAddress();text('settings-mode',cfg.mode);

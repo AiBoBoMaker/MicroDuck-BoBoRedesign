@@ -31,13 +31,32 @@
 
 > **当前状态：** HD-1910-C001 外壳已实际打印装配验证。当前发布的系统固件是 **BoBoMaker**，面向 **香橙派 Zero 3W**。固件版本仍是官方 0.15.1 · control.43 · API40；中控版本号是 R17 V167（1.0.167），板端安装包称为 R18。系统镜像在百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)」（提取码 `8arm`）。中控包是 `03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip`，训练中控包是 `04-TrainCode/Microduck-Training-Studio.zip`（R1.5.27）。没有已保存的家庭 Wi-Fi 时，开机热点为 **Microduck** / **12345678**，页面 http://10.42.0.1:8088。
 
+## BoBo 鸭弹琴唱歌
+
+[下载桌面中控](03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip)，解压后在 Windows 运行 `start.cmd`，在 macOS 运行 `bash start.command`。用新版 Chrome 打开 [本机中控](http://127.0.0.1:8090/)，点击顶部的 **BoBo鸭唱歌表演**。不连接鸭子也能试唱。
+
+1. **输入歌词**。等本地词典加载完，输入中文、英文或混合歌词，按回车。第一次可以直接试用页面上的示例。
+2. **用键盘弹唱**。按 A 到分号这一排白键，上排对应黑键。每按一次唱一个音节，按住延音，退格回到上一音节。打开「菜鸟模式」后，按字母、数字或空格就能跟着自动选定的音高唱。
+3. **选择伴奏**。可以清唱，也可以选《池塘晚风》《鸭步摇摆》或《D 大调卡农》钢琴节选。按第一个琴键启动循环伴奏。《卡农》还支持填入配词和同步提词。
+4. **让实体鸭跟唱**。在中控连接鸭子，切到运动模式并回 HOME，再回到弹唱页面点击「开启实体联动」。从下一键起，鸭头和嘴巴跟随演奏。按 Esc 停止并关闭联动。
+
+歌声在浏览器离线合成，歌声和伴奏都由电脑播放。歌词留在本机，实体鸭只接收动作指令。详见[弹唱说明与引擎许可](03-DuckCode/microduck-hd1910/firmware/console/static/singer/README.md)。
+
 ## 近期改动
+
+### 2026-12-26
+
+- **桌面中控**新增键盘弹唱、自动选音、循环伴奏、动作预览和实体鸭联动。下载包已包含引擎、词典和三段伴奏。
+- **连接与配网**改进了局域网设备发现和 Wi-Fi 连接判断，避免把鸭子自己的热点地址当作已连上家庭网络。
+- **弯腰张嘴（仅源码，待实机验证）**。拾取或手动前倾时，`robotd` 根据 ToF 距离控制嘴巴。默认从 18 厘米开始张嘴，8 厘米以内达到 80% 开度。需要单独编译并部署新版 `robotd`，只更新中控不会启用此功能。
+
+### 此前更新
 
 - **配网热点与家庭 Wi-Fi。** Zero 3W 上 NetworkManager 的 SoftAP 不可用。没有保存的家庭网时，用 `hostapd` + `dnsmasq` 开热点 `Microduck` / `12345678`，页面仍是 http://10.42.0.1:8088。扫描改走 `iw`，页面可重新扫描，也可以手填名称；提交表单不再套一层 form。连上家里网后，由独立的 `microduck-wpa.service` 保持连接，配网进程退出不会把 Wi-Fi 一起杀掉。可以保存多个家庭网，`autoconnect-priority` 更高的优先连上。
 - **香橙派 Zero 3W 串口与蓝牙。** APB UART 时钟改为 **96 MHz**，`baud_base` 设成 **6000000**：舵机 UART0 的 1 Mbps 和蓝牙 UART1 的 1.5 Mbps 都能整除。原先 160 MHz 只能对准舵机，蓝牙控制器会消失。开机 `aic-bluetooth` 等 AIC 蓝牙核上电后再挂 `/dev/ttyS1`。`earlycon=off`，启动日志不再打进舵机总线，插着 IMU 开机才不会把这条总线堵住。没有控制器时不要 `systemctl restart bluetooth`。
 - **BoBo 语音改由 py-xiaozhi。** 通话走独立进程 `xiaozhi-bobotd`，R3 / 菜单键仍经 `robotd` 接通或挂断。AIC3104 采集和播放共用时钟，启动时把输入、输出都锁成 **48000 Hz**。配置里有多个 WebSocket 地址时，每个地址试 **3 秒**，失败就换下一个并反复轮询，直到接通或再按一次挂断。
 - **盖世小鸡。** 这块 5.15.147-sun60iw2 内核补上 `uinput`，`gamesir-xboxd` 开机加载，实体手柄才能被 `padd` 认成 Xbox 手柄。
-- **中控四个入口。** 顶栏互斥切换：硬件测试、舵机编号、调试、运行。硬件测试和舵机编号会停掉 `robotd`，改用板上的舵机串口。硬件测试看 IMU 姿态、麦克风电平和喇叭鸭叫。舵机编号在这条总线上扫描、改号；目标编号已被占用时对调那两颗，也可以把单颗当前位置写成 2048。不另接飞特 URT 调试板。
+- **中控基础功能。** 顶栏可切换硬件测试、舵机编号、调试和运行。硬件测试和舵机编号会停掉 `robotd`，改用板上的舵机串口。硬件测试看 IMU 姿态、麦克风电平和喇叭鸭叫。舵机编号在这条总线上扫描、改号；目标编号已被占用时对调那两颗，也可以把单颗当前位置写成 2048。不另接飞特 URT 调试板。
 - **手机。** APK 的「网上」页用 UDP 把官方手柄状态发给鸭子上的 `netpadd`，和蓝牙盖世小鸡页互斥。对话键仍发 R3。鸭子上还可以跑 `firmware/console/mobile_web.py`，手机浏览器打开 `http://鸭子IP:8091/`。这一页的 AI 标签还没有接上语音服务。
 - **Windows 上看舵机有没有回应。** 运行 `03-DuckCode/microduck-hd1910/firmware/tools/feetech_bus_scan.py`。它通过 USB 舵机板询问编号 0–253，结果留在窗口里，不会转动舵机。鸭子本机对应的是 `firmware/tools/bus_monitor.py --scan`，跑之前先停 `robotd`。
 - **外壳。** 脸换成 IMX219 摄像头版本 `脸-IMX219.stl`。躯体增加香蕉形 PCB 锁扣；电池仓换成 `电池仓_加厚卡扣_HUB优化_IMU定位_香蕉板优化.stl`。旧的 `电池背板-香蕉板加强-支持1.6mmHUB.stl` 已换掉。HD-1910 的老版 STL 和仓库根上的 `0位支架.stp` 已从仓库移除。

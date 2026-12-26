@@ -138,10 +138,13 @@ def handler_for(store, config, controller=None, service_controller=None, connect
                 self.send_header("Cache-Control", cache)
                 if etag:self.send_header('ETag',etag)
                 self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("X-Frame-Options", "DENY")
+                singer = self.path.split("?", 1)[0] == "/singer/index.html"
+                self.send_header("X-Frame-Options", "SAMEORIGIN" if singer else "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-                self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; media-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+                wasm = " 'wasm-unsafe-eval'" if singer else ""
+                ancestors = "'self'" if singer else "'none'"
+                self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'{wasm}; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https://duck.bobomaker.com; media-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors {ancestors}")
                 if attachment:
                     self.send_header("Content-Disposition", 'attachment; filename="' + attachment + '"')
                 self.end_headers()

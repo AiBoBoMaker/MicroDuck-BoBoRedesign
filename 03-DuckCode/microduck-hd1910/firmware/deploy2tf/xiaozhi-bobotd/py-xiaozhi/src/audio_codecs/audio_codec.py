@@ -134,6 +134,7 @@ class AudioCodec:
 
         # 状态标记
         self._is_closing = False
+        self.zero_input_frames = 0
 
     async def initialize(self):
         """初始化音频设备和编解码器.
@@ -396,6 +397,8 @@ class AudioCodec:
         if self._is_closing:
             return
 
+        # Count only exact digital zeros, never ordinary quiet speech.
+        self.zero_input_frames = 0 if indata.any() else self.zero_input_frames + frames
         try:
             # 步骤1: 声道下混（立体声/多声道 → 单声道）
             if self._need_input_downmix:
@@ -740,6 +743,7 @@ class AudioCodec:
                     self.input_stream.stop()
                     self.input_stream.close()
 
+                self.zero_input_frames = 0
                 self.input_stream = sd.InputStream(
                     device=self.mic_device_id,
                     samplerate=self.device_input_sample_rate,

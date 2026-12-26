@@ -64,7 +64,8 @@ export function messageZh(value, fallback='服务返回了异常，具体报文�
   if((m=raw.match(/^the (\S+) stopped answering between the probe and the handshake$/)))return `${m[1]} 探测后在握手过程中停止响应。`;
   if((m=raw.match(/^something at (0x[\da-f]+) answered with device (0x[\da-f]+) revision (0x[\da-f]+), which is neither a VL53L5CX nor a VL53L8CX$/i)))return `地址 ${m[1]} 的设备型号不受支持：设备码 ${m[2]}、版本码 ${m[3]}，需要 VL53L5CX 或 VL53L8CX。`;
   if(/host key verification failed|remote host identification has changed/i.test(raw))return 'SSH 主机身份验证失败，请先在终端核验 Zero 的主机密钥。';
-  if(/permission denied.*publickey/i.test(raw))return 'SSH 密钥认证失败，请确认当前 Windows 账号可以免密登录 Zero。';
+  if(/ssh_askpass/i.test(raw))return 'SSH 密码助手调用失败，请确认 ssh-askpass 文件有执行权限（chmod +x ssh-askpass），或改用免密密钥登录。';
+  if(/permission denied.*publickey/i.test(raw))return 'SSH 密钥认证失败，请确认当前系统账号可以免密登录 Zero，或填写密码后重试。';
   if(/permission denied|errno 13|access is denied/i.test(raw))return '访问权限不足，请检查登录账号读取该服务接口的权限。';
   if(/no such file or directory|errno 2\]/i.test(raw))return '找不到对应文件或服务接口，请检查相关服务是否已启动。';
   if(/connection refused|errno 111/i.test(raw))return '服务拒绝连接，请检查对应服务是否正在运行。';

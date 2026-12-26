@@ -74,7 +74,13 @@ class Transport:
             raise ControlError('音量维护连接尚未就绪',503)
         args = ['python3', self.AUDIO_HELPER, action]
         if action == 'set-volume':args.append(str(value))
-        result = transport._manage(args, privileged=False,record_output=False)
+        try:
+            result = transport._manage(args, privileged=False,record_output=False)
+        except Exception as exc:
+            if self.AUDIO_HELPER not in str(exc) or 'No such file' not in str(exc):
+                raise
+            args[1] = '/opt/bobo-volume/audio-control.py'
+            result = transport._manage(args, privileged=False,record_output=False)
         if result.get('accepted') is not True:
             raise ControlError(result.get('reason') or '音量回读未确认',503)
         volume=result.get('audio',{}).get('volume')
@@ -248,6 +254,9 @@ class Controller:
             except ValueError as exc:raise ControlError(str(exc)) from None
             if action=='webpad_state':
                 s=self.store.snapshot();bus=s.get('bus',{})
+                if 'singer' in frame and (s.get('service_sample_fresh') is not True or
+                        bus.get('homed') is not True or bus.get('torque_off_pending')):
+                    raise ControlError('弹唱需要实时反馈，请先在中控回 HOME')
                 if s.get('service_operation') or s.get('service_control',{}).get('busy') and s.get('service_control',{}).get('job',{}).get('action') not in {'set-pad-settings','set-bobo-keywords','set-bobo-expression'}:raise ControlError('等待服务操作完成')
                 if not s.get('service_compatible') or bus.get('mode')!='motion' or bus.get('phase')!='control':raise ControlError('先升级配套 R17 / 0.15.1 服务并切到运动模式')
         if action=='set_volume':

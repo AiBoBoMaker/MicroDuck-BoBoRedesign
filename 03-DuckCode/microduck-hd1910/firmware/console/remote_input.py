@@ -124,7 +124,10 @@ class Input:
             calls = []
             if self.mode == 'body':
                 calls.append(('robot.pose', {'active':False}))
-            if not takeover:
+            if self.mode == 'singer':
+                if not takeover:
+                    calls = self.singer_calls(0, 0, 0, 0)
+            elif not takeover:
                 calls += [('robot.move', {'vx':0,'vy':0,'vyaw':0}), ('robot.mouth', {'open':0})]
                 if self.prev_lt >= .3:
                     calls.append(('robot.sound', {'tag':'wheee','hold':False}))
@@ -196,6 +199,36 @@ class Input:
         if self.deadline is None:
             self.owner = None
         return self.status(reason is None, reason)
+    @staticmethod
+    def singer_calls(pitch, yaw, roll, opening):
+        return [('robot.head', {'neck_pitch':0, 'head_pitch':pitch,
+                                'head_yaw':yaw, 'head_roll':roll}),
+                ('robot.mouth', {'open':opening})]
+
+    def sing(self, owner, pose, settings):
+        limits = {'pitch':(-.22,.22), 'yaw':(-.14,.14), 'roll':(-.10,.10), 'open':(0,.85)}
+        if not isinstance(pose,dict) or set(pose) != set(limits):
+            return self.status(False, '弹唱参数无效')
+        for key, (low, high) in limits.items():
+            value = pose[key]
+            if type(value) not in (float,int) or not math.isfinite(value) or not low <= value <= high:
+                return self.status(False, '弹唱幅度超限')
+        mouth = settings.get('mouth_percent',100)
+        if type(mouth) not in (float,int) or not 0 <= mouth <= 100:
+            return self.status(False, '嘴巴幅度无效')
+        self.events()
+        if self.real or self.failure:
+            return self.status(False, self.failure or '实体手柄已接管')
+        if self.owner and (self.owner != owner or self.mode != 'singer'):
+            if self.deadline is not None or self.local_pulse_at is not None:
+                return self.status(False, '其他输入正在控制鸭子')
+            self.reset()
+        self.mode, self.owner = 'singer', owner
+        self.deadline = self.clock() + .6
+        self.robot.notify(self.singer_calls(pose['pitch'], pose['yaw'], pose['roll'],
+                                            pose['open'] * mouth / 100))
+        return self.status()
+
     def frame(self, data):
         if not isinstance(data,dict) or set(data) != {'axes','buttons'}:
             raise ValueError('手柄帧字段无效')
@@ -253,7 +286,12 @@ class Input:
             return self.status()
         if action != 'state':
             raise ValueError('输入命令无效')
-        axes, buttons = self.frame(request.get('frame'))
+        frame = request.get('frame')
+        if isinstance(frame, dict) and set(frame) == {'singer'}:
+            return self.sing(owner, frame['singer'], (request.get('context') or {}).get('settings') or {})
+        if self.mode == 'singer' and self.owner == owner:
+            return self.status(False, '请先结束弹唱')
+        axes, buttons = self.frame(frame)
         self.events()
         if self.failure or self.real:
             return self.status(False, self.failure or '实体手柄已接管；网页输入已丢弃')

@@ -172,6 +172,7 @@ export class ServicePanel {
       if(values.some(x=>!x||!finite(Number(x))))return this.feedback('capture','请填写已知角度和两个实际限位','warning');
       this.post({action:'capture',id:this.id,angle_deg:Number(values[0]),direction:Number(this.$('service-direction').value),min_deg:Number(values[1]),max_deg:Number(values[2])});
     };
+    window.__boboRequestMode=target=>this.switchMode(target);
     this.$('service-mode-calibrate').onclick=()=>this.switchMode('commissioning');
     this.$('service-mode-motion').onclick=()=>this.switchMode('motion');
     this.$('service-sudo-forget').onclick=()=>{this.$('service-sudo-password').value='';this.post({action:'forget-sudo-password'});};
@@ -235,18 +236,28 @@ export class ServicePanel {
       if(['relax','reboot','shutdown'].includes(command.action))this.ownsMotion=false;
       this.feedback(command.action,data.message,['forget-sudo-password','resume-connection'].includes(command.action)?'completed':'running');
       if(command.action==='capture')this.$('service-known').checked=false;
-    }catch(e){this.feedback(command.action,e.message,'error');}
+    }catch(e){this.feedback(command.action,e.message,'error');if(command.action==='switch-mode')window.alert(e.message);}
     finally{this.posting=false;this.paint();}
   }
   suspend(){if(this.ownsMotion){this.ownsMotion=false;this.post({action:'relax'},true);}}
   switchMode(target){
     if(this.s?.demo)return this.feedback('switch-mode','演示页面只展示数据，不会切换实机模式','info');
-    if(!confirm(`切到${target==='motion'?'运动':'标定'}模式？请确认机身有支撑；切换会先释放扭矩，完成后不自动 HOME 或启动策略。`))return;
     const bench=this.workspaceModeController;
-    if(bench&&bench.state?.active===true&&bench.state?.owned===true){
-      bench.requestWorkspaceMode(target);
+    const owned=bench?.state?.active===true&&bench.state.owned===true;
+    const button=this.$(target==='motion'?'service-mode-motion':'service-mode-calibrate');
+    if(!owned && (button.disabled||this.posting||document.hidden)){
+      window.alert(this.$('service-mode-check').textContent||'当前无法切换，请等待设备反馈。');
       return;
     }
+    if(!confirm(`切到${target==='motion'?'运动':'标定'}模式？请确认机身有支撑；切换会先释放扭矩，完成后不自动 HOME 或启动策略。`))return;
+    // The maintenance endpoint releases the UART itself. Leaving first would
+    // also send to-calibration, racing the requested motion switch.
+    if(owned){
+      return bench.requestWorkspaceMode(target).then(ok=>{
+        if(ok)bench.leaveBench({release:false});
+      });
+    }
+    bench?.leaveBench();
     const password=this.$('service-sudo-password').value;
     this.post({action:'switch-mode',target,supported:true,
       ...(password?{sudo_password:password}:{})});

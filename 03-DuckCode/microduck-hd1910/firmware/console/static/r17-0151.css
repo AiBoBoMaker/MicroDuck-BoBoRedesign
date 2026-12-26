@@ -370,3 +370,16 @@ main{--health-columns:5;--health-gap:16px}
 #control-panel .pad-model-parameters .model-slot{max-width:none;min-width:0}
 #control-panel .pad-help{height:auto}
 @media(max-width:650px){#control-panel .pad-configuration-column{grid-template-columns:1fr}}
+
+/* Keep SSH actions comfortably clickable even when the status wraps. */
+.ssh-form>.button,.ssh-status-row .text-button{
+  min-height:36px;
+  min-width:44px;
+  touch-action:manipulation;
+  -webkit-user-select:none;
+  user-select:none;
+}
+.ssh-status-row .text-button{padding:6px 8px;font-size:12px}
+@media(any-pointer:coarse){
+  .ssh-form>.button,.ssh-status-row .text-button{min-height:44px}
+}

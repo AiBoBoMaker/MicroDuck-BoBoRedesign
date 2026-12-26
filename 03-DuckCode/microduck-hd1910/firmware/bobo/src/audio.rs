@@ -130,6 +130,10 @@ impl Audio {
         // Empty TTS never opened aplay — do not Hard-reprobe (keeps the live mic).
         if self.aplay_opened.swap(false, Ordering::Relaxed) {
             self.hard_recover.store(true, Ordering::Relaxed);
+            // AIC3104 / AHUB need time to settle after aplay releases the exclusive
+            // codec. Without this, the capture probe sees digital silence for the
+            // first several attempts (~3 s of wasted retries).
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
     }
 
@@ -486,7 +490,7 @@ fn open_opi_pipeline_until_live(
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
 
-    for attempt in 1u32..=6 {
+    for attempt in 1u32..=8 {
         if stop.load(Ordering::Relaxed) || !enabled.load(Ordering::Relaxed) {
             return None;
         }
@@ -612,7 +616,7 @@ fn open_opi_pipeline_until_live(
                 peak = peak.max(i32::from(sample.unsigned_abs()));
             }
             live_peak = live_peak.max(peak);
-            if peak > 32 {
+            if peak > 16 {
                 live = true;
                 break;
             }
@@ -636,9 +640,9 @@ fn open_opi_pipeline_until_live(
         if let Some(t) = pump {
             let _ = t.join();
         }
-        std::thread::sleep(std::time::Duration::from_millis(40));
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    tracing::warn!("采麦探活 6 次仍失败");
+    tracing::warn!("采麦探活 8 次仍失败");
     None
 }
 
@@ -668,11 +672,11 @@ enum RecoverStrength {
 fn recover_opi_capture_clock(strength: RecoverStrength) {
     let cycles = match strength {
         RecoverStrength::Soft => 1,
-        RecoverStrength::Hard => 2,
+        RecoverStrength::Hard => 3,
     };
     let none_ms = match strength {
         RecoverStrength::Soft => 60,
-        RecoverStrength::Hard => 80,
+        RecoverStrength::Hard => 120,
     };
     for _ in 0..cycles {
         amixer_quiet(&["-c", "ahubdam", "sset", "I2S0 Src Select", "NONE"]);
@@ -680,7 +684,7 @@ fn recover_opi_capture_clock(strength: RecoverStrength) {
         std::thread::sleep(std::time::Duration::from_millis(none_ms));
         apply_opi_mic_routing();
     }
-    std::thread::sleep(std::time::Duration::from_millis(60));
+    std::thread::sleep(std::time::Duration::from_millis(80));
 }
 
 #[cfg(target_os = "linux")]

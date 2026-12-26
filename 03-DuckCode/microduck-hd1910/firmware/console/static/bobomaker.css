@@ -216,7 +216,7 @@ body.ui-simple nav a[href="#pose-snapshot"]{display:flex!important}
 .pose-snapshot-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:10px 16px 0}
 .pose-snapshot-panel .table-scroll{margin-top:10px}
 .pose-snapshot-panel code{font-size:12px;color:#b7c6c3}
-body.ui-simple.simple-debug #service-joint-row,
+body.ui-simple.simple-debug #service-joint-row{grid-template-columns:minmax(0,1fr) minmax(0,2fr)!important}
 body.ui-expert #service-joint-row{
   grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)!important;
   align-items:stretch!important;
@@ -252,7 +252,7 @@ body.ui-simple.simple-run #service-observation,
 body.ui-simple.simple-run #service-workbench-stack,
 body.ui-simple.simple-run #service-inspection,
 body.ui-simple.simple-run nav a[href="#service-editor"]{display:none!important}
-body.ui-simple.simple-run #service-joint-row{display:grid!important;grid-template-columns:minmax(0,1fr)!important}
+body.ui-simple.simple-run #service-joint-row{display:none!important}
 body.ui-expert #servo-bay{display:block}
 body.ui-simple #service-inspection> .panel-head h2{font-size:0}
 body.ui-simple #service-inspection> .panel-head h2::after{
@@ -261,7 +261,14 @@ body.ui-simple #service-inspection> .panel-head h2::after{
   font-family:Arial Black,"Microsoft YaHei",sans-serif;
   letter-spacing:-.04em;
 }
-body.ui-simple #sensors.operations-grid{grid-template-columns:minmax(0,1fr)!important}
+body.ui-simple #sensors.operations-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+body.ui-simple #sensors > :is(#control-panel,#bobo-voice-panel){grid-column:1/-1}
+body.ui-simple #sensors > .imu-panel{grid-column:1}
+body.ui-simple #sensors > #tof-panel{grid-column:2}
+@media(max-width:760px){
+  body.ui-simple #sensors.operations-grid{grid-template-columns:minmax(0,1fr)!important}
+  body.ui-simple #sensors > #tof-panel{grid-column:1}
+}
 body.ui-simple #diagnostics{grid-template-columns:minmax(240px,.9fr) minmax(320px,1.2fr)!important}
 body.bobo .service-hero.r17-three-columns{align-items:stretch!important}
 body.bobo .r17-three-columns>.panel{min-height:0!important;height:auto!important}
@@ -588,6 +595,11 @@ body.bobo .bobo-voice-label{
   letter-spacing:.08em;
   text-transform:uppercase;
 }
+body.bobo .bobo-activation-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+body.bobo #bobo-activation{padding:5px 12px;min-height:28px;background:#ddd;color:#121212;border:0;border-radius:99px;box-shadow:none;font-size:13px;font-weight:800;opacity:1}
+body.bobo #bobo-activation:not(:disabled){cursor:pointer}
+body.bobo #bobo-activation[data-state="active"]{background:#71e4a3}
+body.bobo #bobo-activation[data-state="activate"]{background:#ffd23f}
 body.bobo .bobo-voice-mac{
   font-family:ui-monospace,Consolas,monospace;
   font-size:20px;
@@ -610,8 +622,9 @@ body.bobo .bobo-voice-meta{
 body.bobo .bobo-voice-meta b{color:#f4f1ea}
 body.bobo #bobo-voice-badge.live{background:#e8ff47;color:#141414}
 body.bobo #bobo-voice-badge.warn{background:#ffb347;color:#141414}
+body.bobo #bobo-voice-detail{margin:6px 20px 14px}
 body.bobo .bobo-expr-panel{
-  margin-top:14px;padding-top:14px;border-top:1px solid #2a2a2a;
+  margin:0 2px 12px;padding:14px 18px;border-top:1px solid #2a2a2a;
 }
 body.bobo .bobo-expr-amp{
   display:flex;flex-direction:column;gap:8px;margin-top:10px;color:#f4f1ea;font-weight:700;
@@ -664,3 +677,14 @@ body.bobo #bobo-keyword-status{margin:10px 0 0}
   body.bobo .bobo-keyword-cols,
   body.bobo .bobo-keyword-row{grid-template-columns:1fr}
 }
+
+body.bobo .bobo-volume{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px;margin-top:12px}
+body.bobo #bobo-volume-value{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+body.bobo #bobo-volume{grid-column:1/-1;width:100%;min-width:0;height:26px;margin:0;padding:0;accent-color:#ffc62e;cursor:pointer;touch-action:pan-y}
+body.bobo #bobo-volume:disabled{cursor:default;opacity:.5}
+
+body.bobo.singer-open #overview,#singer-panel[hidden]{display:none!important}
+#singer-panel{background:#111312}
+#singer-frame{display:block;width:100%;border:0;height:calc(100dvh - 148px);min-height:520px}
+body.bobo .bobo-tabs{min-width:0;flex:1 1 auto}
+body.bobo #bobo-stop{flex-shrink:0}

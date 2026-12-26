@@ -4,7 +4,7 @@ import {numberingPositionContext,numberingPositionKey,normalizeNumberingPosition
 import {showMessageDialog} from './dialogs.js';
 import {audioLevelBars} from './audio-level.js';
 import {modeSwitchError} from './messages.js';
-import {paintModeTabs, currentRobotTab} from './bobomaker.js';
+import {paintModeTabs, currentRobotTab, placeOverviewImu} from './bobomaker.js';
 // V262 task pages share the established controls; the Zero owns mode permissions.
 const $ = id => document.getElementById(id);
 const finite = v => typeof v === 'number' && Number.isFinite(v);
@@ -178,7 +178,6 @@ export class FourPageConsole {
     this.empty = section('task-empty', 'panel task-empty'); this.empty.hidden = true; this.empty.innerHTML = '<span class="task-empty-mark">◎</span><h2>硬件测试与 HAT 编号</h2><p id="task-empty-message">先 SSH 连接 Zero。进入后由 robotd 经 HAT UART 占用总线，不另接 URT2。</p>'; this.pages.prepend(this.empty);
     const imuPanel = $('imu-badge')?.closest('.panel');
     this.imuPanel = imuPanel;
-    this.hardwareImuHost = imuPanel?.parentElement;
     this.mountNumbering(); this.mountHardware(imuPanel);
     this.sharedDetails = document.createElement('details'); this.sharedDetails.className = 'task-extra shared-maintenance'; this.sharedDetails.open = true; this.sharedDetails.hidden = true;
     this.sharedDetails.innerHTML = '<summary>仅停止总线服务</summary><div class="task-service-recovery"><button class="button" id="task-stop-service" disabled>仅停止总线服务</button><p class="tiny muted">编号或硬件测试会停止 robotd 并占用 HAT UART；需要单独停服务时使用。</p></div>';
@@ -188,7 +187,7 @@ export class FourPageConsole {
   mountWorkspaceModes() {
     if(this.servicePanel)this.servicePanel.workspaceModeController=this;
   }
-  leaveBench() {
+  leaveBench({release=true}={}) {
     if(!this.page)return;
     this.controls?.suspend();
     this.page = null;
@@ -199,7 +198,7 @@ export class FourPageConsole {
     for (const key of PAGE_KEYS) {const el=$(`page-${key}`); if(el)el.hidden = true;}
     if(this.empty)this.empty.hidden = true;
     this.restoreOverviewImu();
-    if(this.state.active===true&&this.state.owned===true){
+    if(release&&this.state.active===true&&this.state.owned===true){
       this.serviceRestorePending=true;
       const scanning=this.state.scan?.running===true;
       const ended=scanning?this.post('end').catch(()=>{}):Promise.resolve();
@@ -389,11 +388,11 @@ export class FourPageConsole {
     slot.prepend(imuPanel);
   }
   restoreOverviewImu() {
-    if (!this.imuPanel || !this.hardwareImuHost) return;
+    if (!this.imuPanel) return;
     const heading = this.imuPanel.querySelector('h2');
     if (heading) heading.textContent = 'IMU · 身体姿态';
     this.imuPanel.querySelectorAll('.imu-test-toolbar,.board-test-controls').forEach(el => {el.hidden = true;});
-    this.hardwareImuHost.append(this.imuPanel);
+    placeOverviewImu();
   }
   selectedCenterServo(id=this.selectedCenterId) {
     const state=this.state,scan=state.scan,row=state.devices?.find(value=>value.id===id);

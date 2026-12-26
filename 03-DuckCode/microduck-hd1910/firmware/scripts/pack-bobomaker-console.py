@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1] / "console"
 OUT = Path(__file__).resolve().parents[1] / "Microduck-BoBoMaker-Console.zip"
 PREFIX = "Microduck-BoBoMaker-Console"
 SKIP_DIRS = {"verification", "docs", "__pycache__", "logs"}
-SKIP_NAMES = {"BUILD_MANIFEST.json"}
+SKIP_NAMES = {"BUILD_MANIFEST.json", ".DS_Store"}
 
 
 def include(path: Path) -> bool:

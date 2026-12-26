@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>弹唱表演 · MicroDuck</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header><b>◉　MICRODUCK　/　BOBO</b><span>本机扬声器　·　离线合成</span></header>
+<h1>BoBo鸭唱歌表演 <small>LIVE VOICE</small></h1>
+<section>
+<label for="lyrics">歌词　<span>中英文可混输，回车开唱，Shift + 回车换行，点音节可跳转</span></label>
+<textarea id="lyrics" maxlength="500" rows="2" spellcheck="false">你好，我是小鸭子 BoBo</textarea>
+<div id="words"></div>
+<div class="row"><button id="start" disabled>正在加载词典…</button><button id="reset">↤ 从头开始</button><label><input type="checkbox" id="repeat" checked> 歌词循环</label><span id="status" role="status"></span></div>
+</section>
+<section class="row backing">
+<label>伴奏 <select id="track">
+<option value="">清唱</option>
+<option value="canon.mp3">D大调卡农 · 钢琴节选</option>
+<option value="pond.mp3">池塘晚风 · 舒缓</option>
+<option value="bounce.mp3">鸭步摇摆 · 放克</option>
+</select></label>
+<button id="listen" disabled>▶ 播放伴奏</button>
+<label>伴奏音量 <input type="range" id="mix" value="18"></label>
+<span>首键启动 · 伴奏循环 · Esc 停止</span>
+</section>
+<section id="canon" hidden>
+<div class="row"><b>池塘里的卡农</b><strong id="cue"></strong><button id="useLyrics" disabled>填入歌词</button><a href="canon.lrc" download>下载 LRC</a></div>
+</section>
+<section class="stage">
+<svg viewBox="0 0 230 145" role="img" aria-label="鸭子头部和嘴巴动作预览">
+<ellipse cx="102" cy="134" rx="78" ry="7" fill="#121412"/>
+<path d="M61 131L82 73H126L143 131Z" fill="#93988e"/>
+<g id="head">
+<rect x="28" y="16" width="142" height="102" rx="39" fill="#e9e9de"/>
+<rect x="63" y="28" width="116" height="72" rx="29" fill="#101311" stroke="#c1c8b9" stroke-width="5"/>
+<g fill="#e8ff47"><rect x="87" y="46" width="14" height="30" rx="7"/><rect x="147" y="46" width="14" height="30" rx="7"/></g>
+<path id="beak" d="M129 96H209Q206 112 177 112H149Q129 110 129 96" fill="#f18f36"/>
+<path d="M125 95Q130 76 162 79L201 84Q215 86 215 95Z" fill="#ffca56"/>
+<circle cx="164" cy="85" r="2.5" fill="#b4681c"/>
+</g></svg>
+<div><div class="row"><b>动作预览</b><output id="pose">头部 0°　开口 0%</output></div>
+<div class="row"><label>头部 <input type="range" id="tilt" value="65"></label>
+<label>鸭嘴 <input type="range" id="jaw" value="75"></label></div>
+<div class="row"><button id="link" aria-pressed="false">开启实体联动</button>
+<span id="linkState" role="status">仅预览 · 实体联动需先连接鸭子并回 HOME</span></div></div>
+</section>
+<section class="deck">
+<div class="row">
+<label>音色 <select id="tone"><option value="child">童声</option><option value="female">女声</option><option value="male">男声</option></select></label>
+<label>颤音 <input type="range" id="vibrato" min="0" max="60" value="15"></label>
+<label>音量 <input type="range" id="volume" value="55"></label>
+<label class="easy"><input id="easy" type="checkbox" role="switch"> 菜鸟模式</label>
+<strong id="note">—</strong>
+</div>
+<div id="keys"></div>
+<footer id="tips">按住延音　·　Shift 升八度　·　空格跳过　·　退格回退　·　Esc 停止</footer>
+</section>
+<footer>POWERED BY <a href="https://github.com/jamesondh/chimera-vocal-synth" target="_blank" rel="noopener">CHIMERA</a>　/　<a href="LICENSE">引擎许可</a>　<a href="MANDARIN-PINYIN-LICENSE.txt">中文词典</a>　<a href="CMUDICT-LICENSE.txt">英文词典</a></footer>
+</main>
+<script type="module" src="app.js"></script>
+</html>

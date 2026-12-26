@@ -44,15 +44,19 @@ const SERVOS = [
 ];
 
 const hints = {
+  singer: '输入歌词后按回车，用键盘弹唱。实体联动请先在运行页连接鸭子并回 HOME。Esc 停止联动。',
   debug: '调试是校准机器，需要将每个关节都转到标准位置校准',
   run: '运行是运动模式，用来操纵鸭子。点调试会切回标定模式。',
   hardware: '硬件测试会停止 robotd，用 HAT UART 检查 IMU 姿态、麦电平和扬声器鸭叫。',
   numbering: '舵机编号经 HAT UART 扫描、改号、互换 ID、单颗中位；不另接 URT2。',
 };
 
-const MODE_TAB_IDS = {hardware:'bobo-tab-hardware',numbering:'bobo-tab-numbering',debug:'bobo-tab-debug',run:'bobo-tab-run'};
+const MODE_TAB_IDS = {hardware:'bobo-tab-hardware',numbering:'bobo-tab-numbering',debug:'bobo-tab-debug',run:'bobo-tab-run',singer:'bobo-tab-singer'};
 
+let underlyingTab = 'debug';
 export function paintModeTabs(selected) {
+  underlyingTab = selected;
+  if (document.body.classList.contains('singer-open')) selected = 'singer';
   for (const [key, id] of Object.entries(MODE_TAB_IDS)) {
     const el = document.getElementById(id);
     if (!el) continue;
@@ -85,12 +89,11 @@ function store(mode) {
 }
 
 function requestServiceMode(target) {
-  const button = document.getElementById(target === 'motion' ? 'service-mode-motion' : 'service-mode-calibrate');
-  if (!button) return;
-  const disabled = button.disabled;
-  button.disabled = false;
-  button.click();
-  button.disabled = disabled;
+  if (!window.__boboRequestMode) {
+    window.alert('中控尚未就绪，请连接鸭子后再切换。');
+    return;
+  }
+  window.__boboRequestMode(target);
 }
 
 function showBarTip(button) {
@@ -387,6 +390,65 @@ function paintKeywords(sample) {
   }
 }
 
+const voiceOrigin = 'https://duck.bobomaker.com';
+let activationMac = '';
+let activationJob;
+let activationDue = 0;
+
+function activationState(state, label) {
+  const button = document.getElementById('bobo-activation');
+  if (!button) return;
+  button.dataset.state = state;
+  button.textContent = label;
+  button.disabled = state !== 'activate' && state !== 'retry';
+  button.onclick = state === 'activate' ? () => {
+    window.open(voiceOrigin + '/#/activate?mac=' + encodeURIComponent(activationMac), '_blank', 'noopener,noreferrer');
+  } : state === 'retry' ? () => checkActivation(activationMac, true) : null;
+}
+
+async function checkActivation(raw, force = false) {
+  const hex = raw.trim().replace(/[:-]/g, '').toLowerCase();
+  const mac = /^[a-f0-9]{12}$/.test(hex) && hex !== '000000000000' && !(parseInt(hex.slice(0,2),16) & 1)
+    ? hex.match(/../g).join(':') : '';
+  if (mac !== activationMac) {
+    activationJob?.abort();
+    activationJob = null;
+    activationMac = mac;
+    activationDue = 0;
+    if (!mac) activationState('waiting', '等待 MAC');
+  }
+  if (!mac || activationJob || document.hidden || (!force && Date.now() < activationDue)) return;
+  const job = new AbortController();
+  activationJob = job;
+  activationState('checking', '验证中…');
+  const timeout = setTimeout(() => job.abort(), 6000);
+  try {
+    const response = await fetch(voiceOrigin + '/xiaozhi/activation/status', {
+      method: 'POST', body: new URLSearchParams({mac}), credentials: 'omit',
+      signal: job.signal, cache: 'no-store', referrerPolicy: 'no-referrer'
+    });
+    const result = await response.json();
+    if (!response.ok || typeof result.active !== 'boolean') throw new Error('status unavailable');
+    if (job !== activationJob) return;
+    if (result.active) activationState('active', '已激活');
+    else activationState('activate', '现在激活');
+    activationDue = Date.now() + 120000;
+  } catch {
+    if (job === activationJob) {
+      activationState('retry', '验证失败，重试');
+      activationDue = Date.now() + 30000;
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (job === activationJob) activationJob = null;
+  }
+}
+
+window.addEventListener('focus', () => checkActivation(activationMac, true));
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkActivation(activationMac, true);
+});
+
 function paintVoice(sample) {
   const macEl = document.getElementById('bobo-wlan-mac');
   const statusEl = document.getElementById('bobo-voice-status');
@@ -398,6 +460,7 @@ function paintVoice(sample) {
   const bobo = sample?.system?.bobo;
   const mac = typeof bobo?.wlan_mac === 'string' && bobo.wlan_mac ? bobo.wlan_mac : '—';
   if (macEl.textContent !== mac) macEl.textContent = mac;
+  checkActivation(mac);
   const phase = typeof bobo?.phase === 'string' ? bobo.phase : 'idle';
   const view = VOICE_STATUS[phase] || VOICE_STATUS.idle;
   const statusText = `状态: ${view.text}`;
@@ -483,13 +546,13 @@ function apply(mode) {
     expert.setAttribute('aria-pressed', String(!simple));
     expert.title = simple ? '当前是简约模式，按下进入专家模式' : '当前是专家模式，再按回到简约模式';
   }
-  placeImu(true);
+  if (!document.querySelector('#board-imu-slot .imu-panel')) placeOverviewImu();
   placeExpertChrome(!simple);
   closePadHelp();
   requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
 }
 
-let imuHome = null;
+
 function placeExpertChrome(expert) {
   const hero = document.getElementById('service-hero');
   if (!hero) return;
@@ -510,16 +573,15 @@ function placeExpertChrome(expert) {
   }
 }
 
-function placeImu(simple) {
+export function placeOverviewImu() {
   const imu = document.querySelector('section.imu-panel');
   const row = document.getElementById('service-joint-row');
-  if (!imu || !row) return;
-  if (!imuHome) imuHome = {parent: imu.parentElement, next: imu.nextSibling};
-  if (simple) {
-    if (imu.parentElement !== row || row.firstElementChild !== imu) row.prepend(imu);
-  } else if (imu.parentElement !== imuHome.parent) {
-    const next = imuHome.next && imuHome.next.parentNode === imuHome.parent ? imuHome.next : null;
-    imuHome.parent.insertBefore(imu, next);
+  const tof = document.getElementById('tof-panel');
+  if (!imu || !tof) return;
+  if (document.body.classList.contains('ui-simple') || !row) {
+    if (tof.previousElementSibling !== imu) tof.before(imu);
+  } else if (row.firstElementChild !== imu) {
+    row.prepend(imu);
   }
 }
 
@@ -545,28 +607,56 @@ function openPadHelp() {
 }
 
 export function syncRobotMode(mode, known) {
-  const next = known && mode === 'motion' ? 'run' : 'debug';
+  if (!known || !['motion','commissioning'].includes(mode)) return;
+  const next = mode === 'motion' ? 'run' : 'debug';
   if (next === robotTab) return;
   robotTab = next;
   const ui = document.body.classList.contains('ui-expert') ? 'expert' : 'simple';
   apply(ui);
 }
 
-export function mountBoBoMaker() {
+function mountSinger(controls) {
+  const panel = document.getElementById('singer-panel');
+  const frame = document.getElementById('singer-frame');
+  const tab = document.getElementById('bobo-tab-singer');
+  if (!panel || !frame || !tab) return;
+
+  function leave() {
+    if (panel.hidden) return;
+    frame.contentDocument?.dispatchEvent(new Event('bobo-suspend'));
+    panel.hidden = true;
+    document.body.classList.remove('singer-open');
+    paintModeTabs(underlyingTab);
+    window.dispatchEvent(new Event('resize'));
+  }
+  tab.addEventListener('click', () => {
+    if (!panel.hidden) { frame.focus(); return; }
+    controls?.suspend();
+    document.body.classList.add('singer-open');
+    panel.hidden = false;
+    paintModeTabs(underlyingTab);
+    if (!frame.hasAttribute('src')) frame.src = '/singer/index.html';
+    frame.focus();
+  });
+  document.querySelector('.bobo-tabs')?.addEventListener('click', e => {
+    const target = e.target.closest('[role=tab]');
+    if (target && target !== tab) leave();
+  }, true);
+  document.querySelector('.sidebar')?.addEventListener('click', leave, true);
+  document.getElementById('bobo-stop')?.addEventListener('click', leave, true);
+  window.addEventListener('pagehide', leave);
+}
+
+export function mountBoBoMaker(controls) {
+  mountSinger(controls);
   ensureBay();
   let mode = readMode();
   apply(mode);
   window.__boboSyncMode = syncRobotMode;
   document.getElementById('bobo-tab-debug')?.addEventListener('click', () => {
-    robotTab = 'debug';
-    window.__boboLeaveBench?.();
-    paintModeTabs('debug');
     requestServiceMode('commissioning');
   });
   document.getElementById('bobo-tab-run')?.addEventListener('click', () => {
-    robotTab = 'run';
-    window.__boboLeaveBench?.();
-    paintModeTabs('run');
     requestServiceMode('motion');
   });
   document.getElementById('bobo-expert')?.addEventListener('click', () => {

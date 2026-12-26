@@ -1321,7 +1321,7 @@ def set_key(text, section, key, value):
     return text[:start] + body + text[end:]
 
 text = set_key(text, "bobo", "enabled", "true")
-text = set_key(text, "bobo", "url", '"http://music.ota.bobomaker.com/xiaozhi/ota/"')
+text = set_key(text, "bobo", "url", '"https://duck.bobomaker.com/xiaozhi/ota/"')
 text = set_key(text, "audio", "enabled", "true")
 text = set_key(text, "audio", "device", '"plughw:aic3104"')
 text = set_key(text, "audio", "capture_pcm", '"duckmix_cap"')
@@ -1429,7 +1429,7 @@ if [ "$ORT_INSTALLED" = 1 ]; then
 else
     echo "  ONNX Runtime 未装上 — 走路策略无法推理。见上方警告。"
 fi
-echo "  语音对话  [bobo] enabled = true ，OTA http://music.ota.bobomaker.com/xiaozhi/ota/"
+echo "  语音对话  [bobo] enabled = true ，OTA https://duck.bobomaker.com/xiaozhi/ota/"
 echo "  叫声      [audio] 打开，库 /var/lib/robot/sounds （LT 滑音，RT 短叫）"
 if [ "$BOARD" = orangepi ]; then
     echo "  Orange Pi Zero 2W：UART0=/dev/ttyS0，user_overlays 含 apb2-300m aic3104-h616"

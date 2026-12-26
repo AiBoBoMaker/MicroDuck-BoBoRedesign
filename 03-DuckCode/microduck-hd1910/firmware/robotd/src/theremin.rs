@@ -138,6 +138,25 @@ impl Theremin {
             .is_some_and(|frame| frame.at.elapsed() < FRAME_STALE)
     }
 
+    /// Third nearest valid zone rejects isolated short returns. Independent of audio.
+    pub fn pick_opening(&self, now: Instant) -> Option<f64> {
+        let frames = self.latest.load();
+        let frame = frames.as_ref()?;
+        if now.saturating_duration_since(frame.at) >= Duration::from_millis(250) {
+            return None;
+        }
+        let mut nearest = [i16::MAX; 3];
+        for (&mm, &status) in frame.distance_mm.iter().zip(&frame.status) {
+            if mm > 0 && mm < nearest[2] && self.tracker.config().believes(status) {
+                nearest[2] = mm;
+                nearest.sort_unstable();
+            }
+        }
+        // Start at 18 cm, reach 80% at 8 cm.
+        (nearest[2] != i16::MAX)
+            .then(|| ((180.0 - f64::from(nearest[2])) / 100.0).clamp(0.0, 1.0) * 0.8)
+    }
+
     /// Pick the instrument up, or put it down.
     pub fn set_active(&mut self, active: bool) {
         if active != self.active {
@@ -304,6 +323,24 @@ mod tests {
             status,
             at: Instant::now(),
         })));
+    }
+
+    #[test]
+    fn pick_requires_recent_valid_depth_even_with_music_off() {
+        let t = theremin();
+        assert_eq!(t.pick_opening(Instant::now()), None);
+        for (mm, status, zones, expected) in [
+            (70, 5, 2, None),
+            (70, 255, 8, None),
+            (70, 5, 3, Some(0.8)),
+            (130, 5, 4, Some(0.4)),
+            (200, 5, 8, Some(0.0)),
+        ] {
+            push(&t, f64::from(mm) / 1000.0, status, zones);
+            let now = Instant::now();
+            assert_eq!(t.pick_opening(now), expected);
+            assert_eq!(t.pick_opening(now + Duration::from_millis(251)), None);
+        }
     }
 
     /// A theremin that was never picked up produces nothing at all — not silence, nothing:

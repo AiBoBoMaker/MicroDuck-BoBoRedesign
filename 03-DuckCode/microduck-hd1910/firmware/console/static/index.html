@@ -43,11 +43,15 @@ try{
         <button type="button" id="bobo-tab-numbering" role="tab" aria-selected="false" data-console-page="numbering" disabled>舵机编号</button>
         <button type="button" id="bobo-tab-debug" role="tab" aria-selected="true">调试</button>
         <button type="button" id="bobo-tab-run" role="tab" aria-selected="false">运行</button>
+        <button type="button" id="bobo-tab-singer" role="tab" aria-selected="false" aria-controls="singer-panel">BoBo鸭唱歌表演</button>
       </div>
       <button type="button" id="bobo-stop" class="bobo-stop">停止并松开</button>
     </div>
     <p id="bobo-hint">调试是校准机器，需要将每个关节都转到标准位置校准</p>
   </div>
+  <section id="singer-panel" role="tabpanel" aria-labelledby="bobo-tab-singer" hidden>
+    <iframe id="singer-frame" title="BoBo鸭唱歌表演" allow="autoplay 'self'"></iframe>
+  </section>
   <main id="overview">
     <div class="page-heading"><div><h1>耐心调试，马上乐嘎嘎</h1><p><span id="robot-name">duck-10e4</span> <span class="sep">/</span> 实时姿态 · 传感器 · 执行器诊断</p></div><div class="heading-actions">
       <form id="ssh-form" class="ssh-form" autocomplete="off">
@@ -111,9 +115,17 @@ try{
       <div class="panel-head"><div><span class="section-index">02b</span><h2>BoBo 语音</h2></div><span id="bobo-voice-badge" class="badge neutral">待命</span></div>
       <div class="bobo-voice-body">
         <div class="bobo-voice-card">
-          <span class="bobo-voice-label">WLAN MAC（Device-Id）</span>
+          <div class="bobo-activation-row">
+            <span class="bobo-voice-label">WLAN MAC（Device-Id）</span>
+            <button type="button" id="bobo-activation" aria-live="polite" disabled>等待 MAC</button>
+          </div>
           <strong id="bobo-wlan-mac" class="bobo-voice-mac">—</strong>
           <small class="tiny muted">与小智 OTA / 云端登记一致；优先取 wlan 网卡地址</small>
+          <label class="bobo-volume" for="bobo-volume">
+            <span class="bobo-voice-label">扬声器音量</span>
+            <output id="bobo-volume-value" for="bobo-volume">—</output>
+            <input id="bobo-volume" type="range" min="0" max="100" step="1" disabled>
+          </label>
         </div>
         <div class="bobo-voice-card">
           <span class="bobo-voice-label">通话状态</span>

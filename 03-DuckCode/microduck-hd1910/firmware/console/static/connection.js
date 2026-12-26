@@ -23,14 +23,14 @@ export class SSHConnection {
     this.$('ssh-target').value=(user||'radxa')+'@'+ip;
   }
   renderScan(data){
-    const nets=(data.subnets||[]).map(net=>net.prefix+'.0/24').join('、');
+    const nets=(data.networks||[]).join('、');
     const ssh=(data.devices||[]).filter(device=>device.ssh_open).length;
     const panel=this.$('ssh-scan-panel');
     panel.hidden=false;
     this.$('ssh-scan-summary').textContent=data.error?data.error:data.scanning
-      ?`正在搜索 ${nets||'本机网段'}，已查 ${data.done}/${data.total}。开着 SSH 的排在前面`
+      ?`本机网段 ${nets||'未知'}，搜索进度 ${data.done}/${data.total}。开着 SSH 的排在前面`
       :(data.devices||[]).length
-        ?`找到 ${data.devices.length} 台，其中 ${ssh} 台开着 SSH。点一台，地址会填进 SSH 地址`
+        ?`${nets||""} 找到 ${data.devices.length} 台，其中 ${ssh} 台已确认开启 SSH。点一台，地址会填进 SSH 地址`
         :'没有发现设备。请确认电脑和鸭子在同一局域网，并且路由器没有打开客户端隔离';
     const list=this.$('ssh-scan-list');
     list.replaceChildren(...(data.devices||[]).map(device=>{
@@ -41,7 +41,7 @@ export class SSHConnection {
       label.textContent=device.ip+(device.host?`  ${device.host}`:'');
       const meta=document.createElement('span');
       meta.className='scan-meta';
-      meta.textContent=device.ssh_open?'SSH 22 开着':device.mac||'在线';
+      meta.textContent=device.mdns&&device.ssh_open==null?'mDNS · SSH 未验证':device.ssh_open?'SSH 22 开着':device.mac||'在线';
       if(device.ssh_open)meta.classList.add('ssh-open');
       button.append(label,meta);
       button.onclick=()=>this.fillTarget(device.ip);
@@ -88,10 +88,13 @@ export class SSHConnection {
     this.paint();
   }
   paint(){
+    // Keep text nodes stable between pointer down and up during live updates.
     this.$('ssh-connect').disabled=this.working||!this.cfg.connection_ui;
-    this.$('ssh-connect').textContent=this.working?'连接中…':this.state?.active?'重连':'连接';
+    const connect=this.$('ssh-connect'), connectLabel=this.working?'连接中…':this.state?.active?'重连':'连接';
+    if(connect.textContent!==connectLabel)connect.textContent=connectLabel;
     this.$('ssh-disconnect').disabled=this.working||!this.state?.active;
     this.$('ssh-scan').disabled=!this.cfg.connection_ui;
-    this.$('ssh-scan').textContent=this.scanning?'重新搜索':'搜索局域网';
+    const scan=this.$('ssh-scan'), scanLabel=this.scanning?'重新搜索':'搜索局域网';
+    if(scan.textContent!==scanLabel)scan.textContent=scanLabel;
   }
 }

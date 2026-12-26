@@ -355,7 +355,7 @@ mode = "walk"
 # so the device registers firmware version before chatting. VAD / end-of-utterance
 # stay on the server. Copy the same URL into /etc/xiaozhi-bobotd.env.
 # enabled = false
-# url = "http://music.ota.bobomaker.com/xiaozhi/ota/"
+# url = "https://duck.bobomaker.com/xiaozhi/ota/"
 # token = ""
 # client_id_path = "/var/lib/robot/bobo-client-id"
 # While TTS plays, map server llm.emotion to sparse neck/head motion (not every frame).

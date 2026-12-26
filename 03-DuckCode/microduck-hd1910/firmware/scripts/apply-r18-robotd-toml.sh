@@ -102,7 +102,7 @@ else:
     print("未发现 %s ，策略路径不改" % walk, file=sys.stderr)
 
 text = set_key(text, "bobo", "enabled", "true")
-text = set_key(text, "bobo", "url", '"http://music.ota.bobomaker.com/xiaozhi/ota/"')
+text = set_key(text, "bobo", "url", '"https://duck.bobomaker.com/xiaozhi/ota/"')
 text = set_key(text, "audio", "enabled", "true")
 text = set_key(text, "audio", "device", '"plughw:aic3104"')
 text = set_key(text, "audio", "capture_pcm", '"duckmix_cap"')

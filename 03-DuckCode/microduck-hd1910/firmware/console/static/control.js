@@ -16,8 +16,18 @@ export class ControlPanel {
     this.socket=new ControlSocket(cfg.control_token,message=>{this.suspend();this.connected=false;this.retry=Date.now()+1500;if(!this.servicePaused())showFeedback(this.feedback,message,'error');},status=>{this.state={...this.state,...status};this.real=!!status.real_connected;if(this.real||status.available===false)this.suspend();this.paint();});
     this.volumeDirty=false;this.volumeBusy=false;this.mouthDirty=false;
     const volume=root.querySelector('#control-volume'),mouth=root.querySelector('#control-mouth');
-    volume.addEventListener('input',()=>{this.volumeDirty=true;root.querySelector('#control-volume-value').textContent=volume.value+'%';});
-    volume.addEventListener('change',()=>this.applyVolume());
+    this.voiceVolume=document.getElementById('bobo-volume');
+    this.voiceVolumeValue=document.getElementById('bobo-volume-value');
+    for(const slider of [volume,this.voiceVolume].filter(Boolean)){
+      slider.addEventListener('input',()=>{
+        this.volumeDirty=true;
+        volume.value=slider.value;
+        if(this.voiceVolume)this.voiceVolume.value=slider.value;
+        root.querySelector('#control-volume-value').textContent=slider.value+'%';
+        if(this.voiceVolumeValue)this.voiceVolumeValue.textContent=slider.value+'%';
+      });
+      slider.addEventListener('change',()=>this.applyVolume());
+    }
     mouth.addEventListener('input',()=>{this.mouthDirty=true;root.querySelector('#control-mouth-value').textContent=Number(mouth.value).toFixed(0)+'%';});
     mouth.addEventListener('change',()=>this.applyPadSettings());
     for(const button of root.querySelectorAll('[data-head-amplitude]'))button.onclick=()=>{this.headRad=Number(button.dataset.headAmplitude);this.mouthDirty=true;this.applyPadSettings();};
@@ -57,7 +67,7 @@ export class ControlPanel {
     const value=Number(this.root.querySelector('#control-volume').value);let resend=false;
     this.volumeBusy=true;this.paint();
     try{const result=await this.post({action:'set_volume',volume:value});this.audio=result.audio;resend=Number(this.root.querySelector('#control-volume').value)!==value;this.volumeDirty=resend;showFeedback(this.feedback,`音量 ${result.volume}% 已回读确认并保存，重启后恢复`,'completed');}
-    catch(e){showFeedback(this.feedback,e.message,'error');}
+    catch(e){this.volumeDirty=false;showFeedback(this.feedback,e.message,'error');}
     finally{this.volumeBusy=false;this.paint();if(resend)this.applyVolume();}
   }
   async connect(){
@@ -126,6 +136,11 @@ export class ControlPanel {
     if(!this.volumeDirty&&Number.isInteger(audio?.volume)){volume.value=audio.volume;this.root.querySelector('#control-volume-value').textContent=audio.volume+'%';}
     if(!Number.isInteger(audio?.volume))this.root.querySelector('#control-volume-value').textContent='—';
     volume.disabled=!this.connected||this.volumeBusy||!Number.isInteger(audio?.volume)||this.options.replay||this.options.offline||!!this.s?.service_operation;
+    if(this.voiceVolume){
+      this.voiceVolume.disabled=volume.disabled;
+      if(this.voiceVolume.value!==volume.value)this.voiceVolume.value=volume.value;
+      this.voiceVolumeValue.textContent=this.volumeBusy?'保存中…':this.root.querySelector('#control-volume-value').textContent;
+    }
     const mouth=this.root.querySelector('#control-mouth'),settings=this.state?.settings||this.s?.control?.webpad?.settings;
     const settingJob=this.s?.service_control?.job;
     if(settingJob?.action==='set-pad-settings'&&settingJob.status==='completed'&&this.settingJob!==settingJob.at&&settings?.mouth_percent===settingJob.command.mouth_percent&&settings?.head_rad===settingJob.command.head_rad){this.settingJob=settingJob.at;this.mouthDirty=false;this.headRad=undefined;}

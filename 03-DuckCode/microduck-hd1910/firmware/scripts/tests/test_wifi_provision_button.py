@@ -2,6 +2,7 @@
 
 import importlib.util
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location(
@@ -120,6 +121,48 @@ class IwScanTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][0], "家里的网")
         self.assertIn("dBm", rows[0][1])
+
+
+class BootWifiTests(unittest.TestCase):
+    def setUp(self):
+        for name in ("auto_provision_enabled", "station_online", "list_saved_home_networks",
+                     "no_home_wifi", "bring_up_saved_home", "wait_home_online", "provision"):
+            mock = patch.object(MOD, name, return_value=False)
+            setattr(self, name, mock.start())
+            self.addCleanup(mock.stop)
+        self.auto_provision_enabled.return_value = True
+
+    def test_keyfile_before_nm_import(self):
+        self.list_saved_home_networks.return_value = [{"ssid": "home"}]
+        self.no_home_wifi.return_value = True
+        self.bring_up_saved_home.return_value = True
+        MOD.boot_wifi()
+        self.no_home_wifi.assert_not_called()
+        self.bring_up_saved_home.assert_called_once()
+        self.provision.assert_not_called()
+
+    def test_existing_station_is_preserved(self):
+        self.station_online.return_value = True
+        MOD.boot_wifi()
+        self.bring_up_saved_home.assert_not_called()
+        self.provision.assert_not_called()
+
+    def test_nm_only_profile_gets_time_to_connect(self):
+        self.station_online.side_effect = [False, True]
+        self.wait_home_online.return_value = True
+        MOD.boot_wifi()
+        self.wait_home_online.assert_called_once()
+        self.provision.assert_not_called()
+
+    def test_failed_join_keeps_setup_available(self):
+        self.list_saved_home_networks.return_value = [{"ssid": "home"}]
+        MOD.boot_wifi()
+        self.provision.assert_called_once()
+
+    def test_factory_boot(self):
+        self.no_home_wifi.return_value = True
+        MOD.boot_wifi()
+        self.provision.assert_called_once()
 
 
 if __name__ == "__main__":

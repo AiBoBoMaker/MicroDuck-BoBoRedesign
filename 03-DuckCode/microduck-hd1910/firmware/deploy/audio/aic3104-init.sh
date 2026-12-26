@@ -5,6 +5,28 @@
 
 sleep 2
 
+# Restore the two user controls without restoring stale mic routing or gain.
+pcm=127
+line=on
+if [ -r /var/lib/alsa/asound.state ]; then
+    read -r saved muted < <(awk '
+        /^state[.]/ { card=($1=="state.aic3104"); field="" }
+        card && $1=="name" { field=$0 }
+        card && $1=="value.0" && field~/PCM Playback Volume/ { v=$2 }
+        card && $1=="value.0" && field~/Line Playback Switch/ { sw=$2 }
+        END { if (v~/^[0-9]+$/ && v<=127) print v, sw }
+    ' /var/lib/alsa/asound.state)
+    if [[ $saved =~ ^[0-9]+$ ]]; then pcm=$saved; fi
+    case "$muted" in false|off|0) line=off ;; esac
+fi
+
+# Some robotd upgrades replace the legacy helper directory.
+helper=/opt/robot/feetech-ft5-r5/audio-control.py
+if [ -f /opt/bobo-volume/audio-control.py ] && [ ! -e "$helper" ] && [ ! -L "$helper" ]; then
+    mkdir -p /opt/robot/feetech-ft5-r5
+    ln -s /opt/bobo-volume/audio-control.py "$helper"
+fi
+
 # The ALSA card may not be registered immediately after boot — retry a few
 # times if amixer can't find it yet. The window is generous because on the
 # Radxa the card probe is deferred until the DKMS codec module autoloads.
@@ -14,9 +36,9 @@ for i in $(seq 1 15); do
         # (LEFT_LOP/RIGHT_LOP). Control names differ by driver build:
         # Radxa/DKMS uses 'PCM Playback Volume' / 'Line Playback Switch';
         # mainline tlv320aic3x on OPi uses the short 'PCM' / 'Line' names.
-        if amixer -c aic3104 cset name='PCM Playback Volume' 127,127 >/dev/null 2>&1; then
+        if amixer -c aic3104 cset name='PCM Playback Volume' "$pcm,$pcm" >/dev/null 2>&1; then
             amixer -c aic3104 cset name='Line DAC Playback Volume' 118,118 >/dev/null
-            amixer -c aic3104 cset name='Line Playback Switch'     on,on   >/dev/null
+            amixer -c aic3104 cset name='Line Playback Switch'     "$line,$line"   >/dev/null
             amixer -c aic3104 cset name='Line Playback Volume'     9,9     >/dev/null
         else
             amixer -c aic3104 sset 'PCM' 100% >/dev/null

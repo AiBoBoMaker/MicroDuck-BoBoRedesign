@@ -40,7 +40,7 @@ logger = get_logger("bobotd")
 
 # Tried after the configured server. The saved address can go stale while OTA
 # still answers on this host.
-FALLBACK_WS_URL = "ws://39.105.169.121:8899/xiaozhi/v1/"
+FALLBACK_WS_URL = "wss://duck.bobomaker.com/xiaozhi/v1/"
 
 
 async def ensure_websocket_url() -> None:
@@ -80,6 +80,11 @@ def apply_env_config() -> None:
     ota = os.environ.get("XIAOZHI_OTA_URL", "").strip()
     ws = os.environ.get("XIAOZHI_WS_URL", "").strip()
     token = os.environ.get("XIAOZHI_TOKEN", "").strip()
+    if not ws and (not ota or ota.rstrip("/") == "http://music.ota.bobomaker.com/xiaozhi/ota"):
+        ota = "https://duck.bobomaker.com/xiaozhi/ota/"
+    if ota and not ws:
+        # Refresh the endpoint on startup even when a previous OTA URL was cached.
+        cfg.update_config("SYSTEM_OPTIONS.NETWORK.WEBSOCKET_URL", "")
     if ota:
         cfg.update_config("SYSTEM_OPTIONS.NETWORK.OTA_VERSION_URL", ota)
     if ws:
@@ -119,16 +124,8 @@ def pin_websocket_fallback(cfg: ConfigManager) -> None:
 
 def pin_aic3104(cfg: ConfigManager) -> None:
     hint = os.environ.get("XIAOZHI_ALSA_HINT", "aic3104").casefold()
-    try:
-        import sounddevice as sd
-    except Exception as exc:
-        logger.warning("sounddevice 不可用，沿用 py-xiaozhi 默认设备: %s", exc)
-        return
-    try:
-        devices = list(sd.query_devices())
-    except Exception as exc:
-        logger.warning("列举声卡失败: %s", exc)
-        return
+    import sounddevice as sd
+    devices = list(sd.query_devices())
     inp = out = None
     for i, d in enumerate(devices):
         name = str(d.get("name", "")).casefold()
@@ -138,6 +135,10 @@ def pin_aic3104(cfg: ConfigManager) -> None:
             inp = (i, d)
         if out is None and int(d.get("max_output_channels") or 0) > 0:
             out = (i, d)
+    # PortAudio caches the boot-time device list. A fresh process is needed
+    # if another boot sound temporarily hid one direction of the codec.
+    if not inp or not out:
+        raise RuntimeError(f"{hint} 输入或输出未就绪，等待 systemd 重新探测")
     # AIC3104 shares one I2S clock for capture and playback. PortAudio's
     # default_samplerate is often 44100 for both, but opening mic at 48000 then
     # speaker at 44100 fails (PaError -9998). Force one rate for both ends.
@@ -242,6 +243,39 @@ class StatusPlugin(Plugin):
     async def setup(self, app) -> None:
         self.app = app
         app.spawn(self._pulse_mouth(), "status:mouth")
+
+        app.spawn(self._watch_input(), "status:mic")
+
+    async def _watch_input(self) -> None:
+        attempts = 0
+        while True:
+            await asyncio.sleep(0.5)
+            phase = map_phase(self.app.device_state)
+            codec = getattr(self.app, "audio_codec", None)
+            if phase == "idle":
+                attempts = 0
+            if phase != "listening" or not codec or codec._is_closing:
+                continue
+            if codec.output_stream is not None or codec.input_stream is None:
+                continue
+            if codec.zero_input_frames < 2 * codec.device_input_sample_rate:
+                continue
+            if attempts >= 3:
+                logger.error("麦克风持续全零，结束异常通话")
+                await hangup(self.app)
+                attempts = 0
+                continue
+            attempts += 1
+            logger.warning("麦克风连续全零，重新打开声卡 %d/3", attempts)
+            try:
+                await codec.set_routes(False, False)
+                await asyncio.sleep(0.45)
+                if (map_phase(self.app.device_state) == "listening"
+                        and getattr(self.app, "audio_codec", None) is codec):
+                    await codec.set_routes(True, False)
+            except Exception:
+                logger.exception("重新打开声卡失败")
+                await hangup(self.app)
 
     async def _pulse_mouth(self) -> None:
         while True:
@@ -365,7 +399,14 @@ async def connect_call(app: Application) -> None:
         audio._in_silence_period = False
     duckmix("stop")
     await asyncio.to_thread(play_cue, "listen")
-    await ensure_codec(app)
+    try:
+        await ensure_codec(app)
+        if getattr(app.plugins.get_plugin("audio"), "codec", None) is None:
+            raise RuntimeError("声卡初始化失败")
+    except Exception:
+        logger.exception("无法启动录音或播放，取消接通")
+        await hangup(app)
+        return
     await app.start_auto_conversation()
     plugin = app.plugins.get_plugin("robotd_status")
     write_status(plugin if isinstance(plugin, StatusPlugin) else None)

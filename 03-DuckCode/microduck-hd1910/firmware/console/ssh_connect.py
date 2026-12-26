@@ -71,6 +71,8 @@ def ssh_command(target):
 
 def failure_message(detail, target):
     raw = str(detail).lower()
+    if "ssh_askpass" in raw and ("permission denied" in raw or "exec" in raw):
+        return "SSH 密码助手缺少执行权限，请运行 chmod +x ssh-askpass 后重试，或改用免密密钥登录。"
     if "remote host identification has changed" in raw or "offending" in raw and "host key" in raw:
         return "Zero 的主机身份与已保存记录不一致，请先在终端核实设备和主机指纹。"
     if "host key verification failed" in raw or "strict checking" in raw:

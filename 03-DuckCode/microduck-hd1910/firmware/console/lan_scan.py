@@ -1,4 +1,5 @@
 """Scan the computer's own private IPv4 /24s for SSH, matching the phone console."""
+import ipaddress
 import os
 import re
 import socket
@@ -202,7 +203,7 @@ def _windows_interfaces():
         while True:
             ip = entry.ipAddress.split(b"\x00", 1)[0].decode("ascii", "replace")
             if parse_ipv4(ip) and ip != "0.0.0.0":
-                found.append((name, ip))
+                found.append((name, ip, entry.ipMask.decode("ascii", "replace")))
             if not entry.next:
                 break
             entry = entry.next.contents
@@ -221,13 +222,17 @@ def _posix_interfaces():
                 packed = __import__("fcntl").ioctl(sock.fileno(), 0x8915, __import__("struct").pack("256s", name.encode()[:15]))
             except OSError:
                 continue
-            found.append((name, socket.inet_ntoa(packed[20:24])))
+            try:
+                mask = socket.inet_ntoa(__import__("fcntl").ioctl(sock.fileno(), 0x891b, packed)[20:24])
+            except OSError:
+                mask = None
+            found.append((name, socket.inet_ntoa(packed[20:24]), mask))
     finally:
         sock.close()
     return found
 
 
-def local_interfaces():
+def _interface_details():
     try:
         if sys.platform == "win32":
             found = _windows_interfaces()
@@ -248,6 +253,61 @@ def local_interfaces():
     return [("default", ip)] if parse_ipv4(ip) else []
 
 
+def local_interfaces():
+    return [(row[0], row[1]) for row in _interface_details()]
+
+
+def local_networks():
+    masks = {row[1]: row[2] for row in _interface_details() if len(row) == 3}
+    if sys.platform == "darwin":
+        try:
+            output = subprocess.check_output(["/sbin/ifconfig"], text=True, timeout=2)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        for ip, mask in re.findall(r"inet ([0-9.]+) netmask (0x[0-9a-fA-F]+)", output):
+            masks[ip] = str(ipaddress.IPv4Address(int(mask, 16)))
+    networks = []
+    for ip, mask in masks.items():
+        if not mask or not is_private_ipv4(ip):
+            continue
+        try:
+            interface = ipaddress.IPv4Interface(f"{ip}/{mask}")
+        except ValueError:
+            continue
+        if interface.network.is_private and interface.network not in networks:
+            networks.append(interface.network)
+    return networks
+
+
+def _resolve_duck(host):
+    answers = []
+    def resolve():
+        try:
+            answers.extend(socket.getaddrinfo(host + ".", None, socket.AF_INET, socket.SOCK_STREAM))
+        except OSError:
+            pass
+    worker = threading.Thread(target=resolve, daemon=True)
+    worker.start()
+    worker.join(timeout=1.5)
+    return answers.copy()
+
+
+def advertised_ducks(networks, selves, cancel):
+    if not networks:
+        return
+    # Only resolve known device names. A name alone does not verify SSH.
+    seen = set(selves)
+    for host in ("radxa-zero3.local", "microduck.local", "bobomaker.local"):
+        if cancel.is_set():
+            return
+        for answer in _resolve_duck(host):
+            ip = answer[4][0]
+            if ip in seen or not any(ipaddress.IPv4Address(ip) in net for net in networks):
+                continue
+            seen.add(ip)
+            yield dict(ip=ip, host=host, mac="", ssh_open=None, mdns=True)
+
+
 def _annotate(devices, cancel):
     arp = _arp_table()
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="lan-name") as pool:
@@ -266,6 +326,7 @@ def _snapshot(job):
             "scanning": not job["finished"],
             "done": job["done"],
             "total": job["total"],
+            "networks": job.get("networks", []),
             "subnets": list(job["subnets"]),
             "devices": devices,
             "error": job["error"],
@@ -280,6 +341,13 @@ def _run(job):
         with job["lock"]:
             job["subnets"] = [{"prefix": subnet["prefix"], "name": subnet["name"], "selves": subnet["selves"]} for subnet in subnets]
             job["total"] = len(pending)
+        networks = local_networks()
+        with job["lock"]:
+            job["networks"] = [str(net) for net in networks]
+        selves = {ip for subnet in subnets for ip in subnet["selves"]}
+        for duck in advertised_ducks(networks, selves, cancel):
+            with job["lock"]:
+                job["devices"].append(duck)
         if not pending or cancel.is_set():
             return
         def task(ip):
@@ -287,7 +355,12 @@ def _run(job):
             with job["lock"]:
                 job["done"] += 1
                 if device:
-                    job["devices"].append(device)
+                    for known in job["devices"]:
+                        if known["ip"] == ip:
+                            known["ssh_open"] = device["ssh_open"]
+                            break
+                    else:
+                        job["devices"].append(device)
             return device
         with ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="lan-scan") as pool:
             futures = [pool.submit(task, ip) for _, ip in pending]
@@ -298,7 +371,7 @@ def _run(job):
         with job["lock"]:
             found = list(job["devices"])
         if not cancel.is_set() and found:
-            _annotate(found, cancel)
+            _annotate([device for device in found if not device.get("mdns")], cancel)
             with job["lock"]:
                 job["devices"] = found
     except Exception as exc:

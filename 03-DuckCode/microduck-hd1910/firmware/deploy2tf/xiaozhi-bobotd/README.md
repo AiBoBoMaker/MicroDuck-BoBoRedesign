@@ -35,7 +35,7 @@ sudo systemctl restart xiaozhi-bobotd
 ```toml
 [bobo]
 enabled = true
-url = "http://music.ota.bobomaker.com/xiaozhi/ota/"
+url = "https://duck.bobomaker.com/xiaozhi/ota/"
 token = ""
 ```
 

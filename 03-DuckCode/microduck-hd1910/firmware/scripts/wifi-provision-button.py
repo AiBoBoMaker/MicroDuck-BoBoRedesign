@@ -780,8 +780,8 @@ def connect_home_wpa(ssid, psk, priority=100, persist=True):
     _kill_pidfile("/run/microduck-wpa.pid")
     time.sleep(0.3)
 
-    if persist:
-        save_home_nmconnection(ssid, psk, priority=priority)
+    if persist and not save_home_nmconnection(ssid, psk, priority=priority):
+        return False, "无法保存 Wi-Fi 配置，请检查磁盘空间和写入权限"
     networks = list_saved_home_networks()
     if not any(item.get("ssid") == ssid for item in networks):
         networks.insert(
@@ -1387,14 +1387,51 @@ def main(argv):
     if not wait_wlan(180):
         log("wlan0 did not appear; skipping auto provision")
         return 0
-    if no_home_wifi(timeout=30):
-        log("no home Wi-Fi; entering provision mode")
-        return provision()
-    log("home Wi-Fi profile present; connecting with wpa_supplicant")
-    if bring_up_saved_home():
-        log("home Wi-Fi is online; leaving the network alone")
+    return boot_wifi()
+
+
+def station_online():
+    # A hotspot address alone is not evidence of a station connection.
+    if not wlan_has_ipv4():
+        return False
+    try:
+        link = _run(["iw", "dev", WLAN, "link"], 5)
+        if link.returncode == 0:
+            return link.stdout.lstrip().startswith("Connected to ")
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    mode = _run(["nmcli", "-g", "GENERAL.STATE", "device", "show", WLAN], 5)
+    return mode.stdout.startswith("100") and not any(
+        line.strip().startswith("10.42.0.1/") for line in
+        _run(["ip", "-4", "-o", "addr", "show", "dev", WLAN], 5).stdout.split()
+    )
+
+
+def boot_wifi():
+    if not auto_provision_enabled():
+        log("automatic provisioning disabled")
         return 0
-    log("saved Wi-Fi did not come online; opening hotspot")
+    if station_online():
+        log("station already connected; leaving it alone")
+        return 0
+    # The portal writes keyfiles directly. NM may not have loaded them yet.
+    saved = list_saved_home_networks()
+    if not saved:
+        missing = no_home_wifi(timeout=30)
+        saved = list_saved_home_networks()
+        if not saved and not missing:
+            log("waiting for NetworkManager to connect its own profile")
+            if wait_home_online(timeout=45) and station_online():
+                return 0
+    if saved:
+        if station_online() or bring_up_saved_home():
+            log("home Wi-Fi connected")
+            return 0
+        log("saved Wi-Fi failed; falling back to setup hotspot")
+    else:
+        log("no usable home connection; falling back to setup hotspot")
+    if _stop or station_online():
+        return 0
     return provision()
 
 

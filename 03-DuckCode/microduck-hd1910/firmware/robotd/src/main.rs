@@ -2443,18 +2443,10 @@ async fn control_loop<T: RobotIo>(
         None
     };
 
-    // The theremin. `[theremin] enabled` is off by default, so on most ducks this is `None`
-    // and nothing here subscribes to depth at all — `tofd` keeps its own counsel, and
-    // `robotctl monitor` is unaffected either way, since it subscribes to `tofd` itself.
-    //
-    // On a duck that has turned it on, the depth reader starts *now* and parks on `tofd`'s
-    // socket whether or not anyone ever asks for an instrument: one blocked read costs
-    // nothing, and connecting lazily would make the first arming window wait for a
-    // connection as well as for frames — a second of silence that reads as a broken feature.
-    // Also off when audio is off, since a theremin with no voice is a mouth opening for no
-    // reason.
-    let mut theremin = (params.theremin.enabled && params.audio.enabled)
-        .then(|| theremin::Theremin::spawn(params.theremin.socket.clone(), params.theremin.hand()));
+    // Share one depth subscription. Only the musical mode needs audio and opt-in.
+    let mut depth =
+        theremin::Theremin::spawn(params.theremin.socket.clone(), params.theremin.hand());
+    let mut pick_open = 0.0_f64;
     // How far the beak is open for the chorale, slewed across ticks — see where it is written.
     let mut chorale_mouth = 0.0f64;
     // Slewed TTS mouth so servo 34 follows speech without twitching every Opus frame.
@@ -3854,7 +3846,8 @@ async fn control_loop<T: RobotIo>(
         // mouth opening. Before the mouth is written, because while an instrument is up it
         // *is* what the mouth is doing — the intent from a client is not competing with it.
         let mut theremin_state = None;
-        if let Some(instrument) = theremin.as_mut() {
+        if state.theremin_allowed {
+            let instrument = &mut depth;
             // Whether an instrument could be picked up right now, for the IPC side to
             // refuse on. Republished every tick because the sensor can go away under a
             // running daemon.
@@ -4032,9 +4025,24 @@ async fn control_loop<T: RobotIo>(
             imu_warm,
             powered_off,
         );
-        if mouth_ready && theremin_state.is_none() && chorale_state.is_none() {
+        let normal_mouth = mouth_ready && theremin_state.is_none() && chorale_state.is_none();
+        let bending = driving
+            && (policy_label == "ground_pick"
+                || (snapshot.pose.active
+                    && snapshot.pose.body[2] >= 0.12
+                    && matches!(policy_label.as_ref(), "stand" | "walk")));
+        if normal_mouth && bending && snapshot.mouth == 0.0 {
+            // Smooth zone noise without retaining an opening after losing the sensor.
+            pick_open = match depth.pick_opening(tick_start) {
+                Some(open) => pick_open + (open - pick_open) * 0.3,
+                None => 0.0,
+            };
+        } else {
+            pick_open = 0.0;
+        }
+        if normal_mouth {
             targets[duck_control::model::MOUTH_INDEX] =
-                duck_control::model::mouth_target(snapshot.mouth);
+                duck_control::model::mouth_target(snapshot.mouth.max(pick_open));
         }
         // Beak follows TTS amplitude (servo 34). Clears on sentence end so LT/RT can take over.
         // `u32::MAX` means the call has no playback meter; a syllable still moves the beak.
