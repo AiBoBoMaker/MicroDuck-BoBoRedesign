@@ -351,7 +351,7 @@ fn read_bindings(
 ) {
     match robotd_params::Params::load(path, false) {
         Ok(params) => {
-            let pad = params.pad;
+            let pad = robotd_params::edit::pad_bindings(path).unwrap_or(params.pad);
             let imu_head = params.pad_imu_head_control;
             tracing::info!(
                 a = %pad.a, x = %pad.x, lb = %pad.lb, rb = %pad.rb,
@@ -583,12 +583,6 @@ fn head_from_pad(relative: [f32; 4], gain: f64, max_head: f64) -> proto::HeadPar
     }
 }
 
-/// When the config was last written, for spotting a change. `None` for a file that is not there,
-/// which is a real state and compares equal to itself.
-fn config_mtime(path: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path).ok()?.modified().ok()
-}
-
 fn main() -> std::process::ExitCode {
     let args = Args::parse();
     if args.should_run {
@@ -674,7 +668,7 @@ fn main() -> std::process::ExitCode {
     // When the file was last written, so a change is picked up without a restart. `padd` holds
     // no motor control and no session state — the whole of it is this table — so re-reading is a
     // swap between two ticks rather than anything to sequence.
-    let mut bindings_at = config_mtime(&args.config);
+    let mut bindings_at = robotd_params::edit::pad_stamp(&args.config);
     let mut bindings_checked = Instant::now();
 
     let mut input = PadInput::default();
@@ -701,7 +695,7 @@ fn main() -> std::process::ExitCode {
         // next command.
         if tick.duration_since(bindings_checked) >= BINDINGS_POLL {
             bindings_checked = tick;
-            let now = config_mtime(&args.config);
+            let now = robotd_params::edit::pad_stamp(&args.config);
             if now != bindings_at {
                 bindings_at = now;
                 (bindings, imu_head_cfg) = read_bindings(&args.config);
@@ -763,6 +757,11 @@ fn main() -> std::process::ExitCode {
             if let gilrs::EventType::ButtonPressed(button, _) = event.event
                 && input.buttons.allows(button)
             {
+                // Includes mode changes and unbound buttons with no robot.do.
+                if let Err(e) = stream.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"robot.padTakeover\"}\n") {
+                    tracing::error!(error = %e, "pad takeover failed");
+                    return std::process::ExitCode::FAILURE;
+                }
                 match button {
                     Button::Start => toggle_enable = true,
                     Button::North => toggle_head = true,
@@ -771,7 +770,7 @@ fn main() -> std::process::ExitCode {
                     // Right-stick click and the guide/Xbox button were not bound to a skill
                     // or a mode. A press toggles the bobo voice call.
                     Button::RightThumb | Button::Mode => toggle_voice = true,
-                    // The five bindable ones. What each runs is `[pad]` in the config; this
+                    // Bindings come from the pad configuration. This
                     // only knows which physical control was pressed.
                     //
                     // gilrs names the *bumpers* `LeftTrigger`/`RightTrigger`; the analog
@@ -782,6 +781,9 @@ fn main() -> std::process::ExitCode {
                     Button::LeftTrigger => pressed.push("lb"),
                     Button::RightTrigger => pressed.push("rb"),
                     Button::DPadDown => pressed.push("dpad_down"),
+                    Button::DPadUp => pressed.push("dpad_up"),
+                    Button::DPadLeft => pressed.push("dpad_left"),
+                    Button::DPadRight if !bindings.dpad_right.is_empty() => pressed.push("dpad_right"),
                     // Select is handled on release — see `SelectButton`.
                     Button::Select => {}
                     // Reboot the servos: the way back from a tripped overload without pulling
@@ -1018,14 +1020,12 @@ fn main() -> std::process::ExitCode {
         // notification, because fifty answered requests a second would spend their time waiting
         // on replies, and the press above already got the real answer.
         //
-        // Whatever X is bound to, not the word "roulade": a skill that does not chain simply
-        // refuses the resend, which costs a notification nobody reads. Only X, because it is the
-        // button the prototype held and the only one anybody holds.
+        // Never repeat a reassigned one-shot such as sit_toggle while X is down.
         let held = bindings.skill("x").unwrap_or_default();
         if input.buttons.allows(Button::West)
             && pad.is_pressed(Button::West)
             && !pressed.contains(&"x")
-            && !held.is_empty()
+            && held == "roulade"
             && let Err(e) = notify(
                 &mut stream,
                 &proto::Call::RobotDo(proto::DoParams {
@@ -1086,7 +1086,7 @@ fn main() -> std::process::ExitCode {
         // put wheels on the duck (or taken them off) wants. Sent once per hold, and the target is
         // named rather than toggled — so a request that crosses a switch from somewhere else asks
         // for a mode rather than for "the other one", which could be either by the time it lands.
-        if input.buttons.allows(Button::DPadUp) && pad.is_pressed(Button::DPadUp) {
+        if bindings.dpad_up.is_empty() && input.buttons.allows(Button::DPadUp) && pad.is_pressed(Button::DPadUp) {
             let held = input.dpad_up_held_since.get_or_insert(tick);
             if tick.duration_since(*held) >= MODE_HOLD && !input.mode_switch_sent {
                 input.mode_switch_sent = true;
@@ -1129,7 +1129,7 @@ fn main() -> std::process::ExitCode {
         // V160: only the real pad can switch roller A crouch/spin. This leaves
         // ordinary walk and all other buttons untouched. The native robotd mode
         // request refuses a change while moving, sitting or mid-skill.
-        if roller && pad.name() != "Microduck R17 Web Xbox"
+        if bindings.dpad_left.is_empty() && roller && pad.name() != "Microduck R17 Web Xbox"
             && input.buttons.allows(Button::DPadLeft) && pad.is_pressed(Button::DPadLeft) {
             let held = input.dpad_left_held_since.get_or_insert(tick);
             if tick.duration_since(*held) >= ROLLER_ACTION_HOLD && !input.roller_action_switch_sent {

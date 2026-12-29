@@ -151,16 +151,9 @@ impl Default for PadImuHeadControlParams {
 
 /// Which pad button runs which skill.
 ///
-/// **The five one-shot buttons, and only those.** `Start` toggles the policy, `Y` and `B` switch
-/// what the sticks mean, held `Select` powers the robot off and held `D-pad up` changes drive
-/// mode — none of those is a `robot.do`, and turning them into a general button-to-action
-/// vocabulary is a larger thing than binding a skill needs. It would also put "the button that
-/// stops the robot" behind a config key, which is the one binding worth not being able to lose.
-///
-/// Empty means the mapping the prototype had and muscle memory expects. A named button is
-/// rebound; the rest stay as they were. The pad is full — every face button already does
-/// something — so binding a new skill nearly always means taking a button from an old one, which
-/// is why every one of the five is nameable rather than only the free ones.
+/// The five original skill buttons live in robotd.toml. Optional direction
+/// overrides live beside it, so older services can still parse the main file.
+/// Start, Select and the power controls are never bindable.
 ///
 /// A name here is not checked against anything at parse time: which skills exist is a property of
 /// the robot, and `padd` learns it from `robot.subscribe`. An unknown name is refused by `robotd`
@@ -172,6 +165,13 @@ pub struct PadParams {
     pub a: String,
     /// B (East) is body-pose mode and is not bindable; X (West) is the roulade.
     pub x: String,
+    /// No override keeps each direction's original hardware behavior.
+    #[serde(skip)]
+    pub dpad_up: String,
+    #[serde(skip)]
+    pub dpad_left: String,
+    #[serde(skip)]
+    pub dpad_right: String,
     /// The left bumper — `LeftTrigger` in gilrs, which names the *analog* trigger
     /// `LeftTrigger2`. Getting that backwards binds a skill to a control nobody presses.
     pub lb: String,
@@ -186,6 +186,9 @@ impl Default for PadParams {
         Self {
             a: "ground_pick".to_owned(),
             x: "roulade".to_owned(),
+            dpad_up: String::new(),
+            dpad_left: String::new(),
+            dpad_right: String::new(),
             lb: "kick_left".to_owned(),
             rb: "kick_right".to_owned(),
             dpad_down: "sit_toggle".to_owned(),
@@ -195,13 +198,18 @@ impl Default for PadParams {
 
 impl PadParams {
     /// The bindable buttons, in the order a listing should print them.
-    pub const BUTTONS: [&'static str; 5] = ["a", "x", "lb", "rb", "dpad_down"];
+    pub const BUTTONS: [&'static str; 8] = [
+        "a", "x", "lb", "rb", "dpad_up", "dpad_down", "dpad_left", "dpad_right",
+    ];
 
     /// What a button runs, or `None` for a name this build has no button for.
     pub fn skill(&self, button: &str) -> Option<&str> {
         Some(match button {
             "a" => &self.a,
             "x" => &self.x,
+            "dpad_up" => &self.dpad_up,
+            "dpad_left" => &self.dpad_left,
+            "dpad_right" => &self.dpad_right,
             "lb" => &self.lb,
             "rb" => &self.rb,
             "dpad_down" => &self.dpad_down,
@@ -214,6 +222,9 @@ impl PadParams {
         let slot = match button {
             "a" => &mut self.a,
             "x" => &mut self.x,
+            "dpad_up" => &mut self.dpad_up,
+            "dpad_left" => &mut self.dpad_left,
+            "dpad_right" => &mut self.dpad_right,
             "lb" => &mut self.lb,
             "rb" => &mut self.rb,
             "dpad_down" => &mut self.dpad_down,

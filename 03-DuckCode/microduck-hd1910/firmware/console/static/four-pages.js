@@ -517,7 +517,7 @@ export class FourPageConsole {
       ['[data-button="guide"]',50,18.9,7,10.5,'round'],
       ['[data-button="y"]',74.4,22.7,7,10.5,'round'], ['[data-button="b"]',80.9,31.6,7,10.5,'round'], ['[data-button="a"]',74.5,41,7,10.5,'round'], ['[data-button="x"]',68.7,31.6,7,10.5,'round'],
       ['[data-dpad="dy:-1"]',37.9,45.5,7,8,'dpad'], ['[data-dpad="dy:1"]',37.9,61.5,7,8,'dpad'], ['[data-dpad="dx:-1"]',32.5,53.6,5.5,10,'dpad'], ['[data-dpad="dx:1"]',43.2,53.6,5.5,10,'dpad'],
-      ['[data-button="rb"]',74,8.8,13,6,'shoulder'],
+      ['[data-button="lb"]',26,8.7,13,6,'shoulder'], ['[data-button="rb"]',74,8.8,13,6,'shoulder'],
       ['[data-button="ls"]',25.1,32.1,6,9,'stickpress'], ['[data-button="rs"]',62.5,52.2,6,9,'stickpress']
     ];
     for (const [selector,x,y,w,h,kind] of positions) {
@@ -527,7 +527,7 @@ export class FourPageConsole {
       if (el.tagName === 'BUTTON') el.setAttribute('aria-label', el.title || el.textContent.trim());
       surface.append(el);
     }
-    for (const [text,x,y,w,h,label] of [['LB',26,8.7,13,6,'LB：实体手柄左肩键'],['○',50,29.6,7,6,'中部功能键：仅显示实物位置'],['M',50.5,64.5,7,6,'M：实体手柄功能键']]) {
+    for (const [text,x,y,w,h,label] of [['○',50,29.6,7,6,'中部功能键：仅显示实物位置'],['M',50.5,64.5,7,6,'M：实体手柄功能键']]) {
       const button = document.createElement('button'); button.type = 'button'; button.disabled = true; button.dataset.unavailable = 'true';
       button.className = 'real-pad-hotspot real-pad-reference'; button.textContent = text; button.title = label; button.setAttribute('aria-label', label);
       button.style.cssText = `--pad-x:${x}%;--pad-y:${y}%;--pad-w:${w}%;--pad-h:${h}%`; surface.append(button);
@@ -546,8 +546,8 @@ export class FourPageConsole {
           <g><circle cx="41.87" cy="10.44" r=".55"/><circle cx="58.13" cy="10.39" r=".55"/><circle cx="31.08" cy="16.26" r=".55"/><circle cx="73.48" cy="16" r=".55"/><circle cx="36.7" cy="27.16" r=".55"/><circle cx="40.8" cy="31.16" r=".55"/><circle cx="59.5" cy="26.45" r=".55"/></g>
         </svg>
         <div class="real-pad-callout real-pad-guide-walk"><h3>左摇杆 · 行走</h3><p>上下：前进 / 后退</p><p>左右：左移 / 右移</p></div>
-        <div class="real-pad-callout real-pad-guide-dpad"><p><b>←</b> 短按：装死<small>实体手柄</small></p><p><b>↓</b> 坐下 / 站起</p></div>
-        <div class="real-pad-callout real-pad-guide-abxy"><p><b>Y</b><span>切换头部 / 行走模式</span></p><p><b>X</b><span>前滚翻<br>按住连续翻滚</span></p><p><b>A</b><span>低头捡物</span></p><p><b>B</b><span>未分配</span></p></div>
+        <div class="real-pad-callout real-pad-guide-dpad"><p><b>↑</b> <span data-binding-hint="dpad_up"></span></p><p><b>↓</b> <span data-binding-hint="dpad_down"></span></p><p><b>←</b> <span data-binding-hint="dpad_left"></span></p><p><b>→</b> <span data-binding-hint="dpad_right"></span></p></div>
+        <div class="real-pad-callout real-pad-guide-abxy"><p><b>Y</b><span>切换头部 / 行走模式</span></p><p><b>X</b><span data-binding-hint="x"></span></p><p><b>A</b><span data-binding-hint="a"></span></p><p><b>B</b><span>身体姿态模式</span></p></div>
         <div class="real-pad-callout real-pad-guide-turn"><h3>右摇杆 · 转向 / 表情</h3><p>左右：左转 / 右转</p><small>R3：轮播表情 · 实体手柄</small></div>
       </div>`;
     guide.querySelector('.real-pad-canvas').prepend(surface);

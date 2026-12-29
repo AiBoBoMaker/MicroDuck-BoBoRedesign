@@ -688,3 +688,26 @@ body.bobo.singer-open #overview,#singer-panel[hidden]{display:none!important}
 #singer-frame{display:block;width:100%;border:0;height:calc(100dvh - 148px);min-height:520px}
 body.bobo .bobo-tabs{min-width:0;flex:1 1 auto}
 body.bobo #bobo-stop{flex-shrink:0}
+
+.roam-controls {display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 0; font-size:13px}
+.roam-controls small {flex-basis:100%; line-height:1.5}
+#roam-toggle {border:0; border-radius:9px; padding:9px 14px; font-weight:700; background:#17574e; color:white; cursor:pointer}
+#roam-toggle:disabled {opacity:.5; cursor:not-allowed}
+#roam-toggle[aria-pressed="true"] {background:#ac382b}
+
+#pad-bindings{margin:12px 0;padding:12px 14px;border:1px solid #8e9c9966;border-radius:12px;font-size:13px}
+#pad-bindings summary{font-weight:700;cursor:pointer}
+#pad-bindings p{font-size:12px;line-height:1.6;margin:8px 0}
+#pad-bindings .binding-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+#pad-bindings .binding-list{display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr))}
+#pad-bindings .binding-list>div{display:grid;grid-template-columns:26px minmax(0,1fr) auto auto;align-items:center;gap:5px}
+#pad-bindings label{text-align:center;font-weight:700}
+#pad-bindings select,#pad-bindings button{font:inherit;min-width:0;padding:6px;border-radius:7px;min-height:32px}
+#pad-bindings button{white-space:nowrap}
+#pad-bindings button:disabled{opacity:.45}
+#pad-bindings .binding-bar{flex-wrap:wrap}
+#pad-bindings .binding-bar output{flex:1 1 145px;overflow-wrap:anywhere}
+#pad-bindings .binding-save,#pad-bindings .binding-list button:first-of-type:enabled{display:inline-block;background:#11654e;color:white;border:1px solid #11654e;padding-inline:12px;font-weight:700}
+body.bobo.skills-open #overview,#skills-panel[hidden]{display:none!important}
+#skills-panel{background:#111312}
+#skills-frame{display:block;width:100%;border:0;height:calc(100dvh - 148px);min-height:520px}

@@ -86,6 +86,7 @@ pub struct Theremin {
     /// slot is one: the loop does an atomic load and can never be held up by the thread
     /// writing the other side.
     latest: Arc<ArcSwapOption<Frame>>,
+    edge: crate::roam_depth::Edge,
     tracker: Tracker,
     /// Up or down. The whole state machine — see the module docs for what used to be here.
     active: bool,
@@ -118,6 +119,7 @@ impl Theremin {
     fn new(config: hand::Config) -> Self {
         Self {
             latest: Arc::new(ArcSwapOption::empty()),
+            edge: Default::default(),
             tracker: Tracker::new(config),
             active: false,
         }
@@ -136,6 +138,57 @@ impl Theremin {
             .load()
             .as_ref()
             .is_some_and(|frame| frame.at.elapsed() < FRAME_STALE)
+    }
+
+    pub fn observe_idle_edge(&mut self, now: Instant) {
+        let frames = self.latest.load();
+        if let Some(f) = frames.as_ref()
+            && f.distance_mm.len()==64 && f.status.len()==64
+            && now.saturating_duration_since(f.at)<Duration::from_millis(250) {
+            self.edge.observe(f.at,&f.distance_mm,&f.status);
+        }
+    }
+
+    pub fn front_mm(
+        &self,
+        now: Instant,
+        projector: &kinematics::tof::Reprojector,
+        head: [f64; 4],
+        gravity: [f64; 3],
+    ) -> Option<(u16,f64,usize)> {
+        use kinematics::tof::{Posture, Zone};
+        let frames = self.latest.load();
+        let frame = frames.as_ref()?;
+        if now.saturating_duration_since(frame.at) >= Duration::from_millis(250)
+            || frame.distance_mm.len() != 64
+            || frame.status.len() != 64
+        {
+            return None;
+        }
+        let mut ranges = [None; 64];
+        for (i, range) in ranges.iter_mut().enumerate() {
+            let mm = frame.distance_mm[i];
+            let status = frame.status[i];
+            if (1..=4000).contains(&mm) && matches!(status,4|5|6|9|10|12|13)
+                && !self.edge.noise(i,mm,status) {
+                *range = Some(f64::from(mm) / 1000.0);
+            }
+        }
+        let posture = Posture {
+            gravity,
+            trunk_height_m: None,
+        };
+        let zones = projector.project(&ranges, head, &posture);
+        let mut view = crate::roam_depth::View::default();
+        for (i,zone) in zones.iter().enumerate() {
+            if !matches!(zone,Zone::Empty) {
+                view.add(i,frame.distance_mm[i] as u16,matches!(zone,Zone::Floor{..}));
+            }
+        }
+        let (mm,away)=view.result()?;
+        let index=ranges.iter().enumerate().position(|(i,r)| r.is_some()
+            && frame.distance_mm[i]==mm as i16 && !(mm>=100 && matches!(zones[i],Zone::Floor{..})))?;
+        Some((mm,away,index))
     }
 
     /// Third nearest valid zone rejects isolated short returns. Independent of audio.
@@ -288,10 +341,20 @@ fn stream_frames(socket: &Path, slot: &ArcSwapOption<Frame>) -> Result<(), Strin
         else {
             continue;
         };
+        // A backed-up socket can deliver old frames even while the reader is live.
+        let lag = if wire.t_ns == 0 {
+            Duration::ZERO
+        } else {
+            Duration::from_nanos(proto::clock::monotonic_ns().abs_diff(wire.t_ns))
+        };
+        if lag >= FRAME_STALE || wire.rows != 8 || wire.cols != 8 {
+            slot.store(None);
+            continue;
+        }
         slot.store(Some(Arc::new(Frame {
             distance_mm: wire.distance_mm,
             status: wire.status,
-            at: Instant::now(),
+            at: Instant::now() - lag,
         })));
     }
 }
@@ -323,6 +386,19 @@ mod tests {
             status,
             at: Instant::now(),
         })));
+    }
+
+    #[test]
+    fn exploration_needs_fresh_central_coverage() {
+        let t = theremin();
+        let projector = kinematics::tof::Reprojector::alpha();
+        let front = |now| t.front_mm(now, &projector, [0.0; 4], [0.0, 0.0, -1.0]);
+        push(&t, 0.8, 5, 8);
+        assert_eq!(front(Instant::now()), None);
+        push(&t, 0.8, 5, 64);
+        let now = Instant::now();
+        assert_eq!(front(now).map(|v|v.0), Some(800));
+        assert_eq!(front(now + Duration::from_millis(251)), None);
     }
 
     #[test]

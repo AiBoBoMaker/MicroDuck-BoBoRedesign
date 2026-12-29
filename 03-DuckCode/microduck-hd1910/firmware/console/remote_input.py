@@ -10,7 +10,9 @@ import time
 
 LEGACY_NAME = 'Microduck R17 Web Xbox'
 # rs / guide match padd: RightThumb and Mode toggle the bobo voice call.
-BUTTONS = {'start', 'select', 'a', 'b', 'x', 'y', 'rb', 'rs', 'guide'}
+BUTTONS = {'start', 'select', 'a', 'b', 'x', 'y', 'lb', 'rb', 'rs', 'guide'}
+DIRECTIONS = {('dy', -1):'dpad_up', ('dy', 1):'dpad_down', ('dx', -1):'dpad_left', ('dx', 1):'dpad_right'}
+BINDABLE = ('a', 'x', 'lb', 'rb', *DIRECTIONS.values())
 AXES = {'lx', 'ly', 'rx', 'ry', 'lt', 'rt', 'dx', 'dy'}
 # Phone "装死" holds a zero twist for the skill, then hands the legs back to Walk.
 PLAY_DEAD_HOLD_MS = 5200
@@ -105,6 +107,7 @@ class Input:
         self.event_epoch = 0
         self.reset()
     def reset(self):
+        self.roam_session = None
         self.previous, self.mode = set(), 'drive'
         self.prev_lt = self.prev_rt = 0
         self.select_at, self.shutdown_sent = None, False
@@ -124,7 +127,9 @@ class Input:
             calls = []
             if self.mode == 'body':
                 calls.append(('robot.pose', {'active':False}))
-            if self.mode == 'singer':
+            if self.mode == 'roam':
+                calls.append(('robot.roam', {'op':'stop', 'session':self.roam_session}))
+            elif self.mode == 'singer':
                 if not takeover:
                     calls = self.singer_calls(0, 0, 0, 0)
             elif not takeover:
@@ -244,6 +249,60 @@ class Input:
         if not isinstance(buttons,list) or len(buttons) != len(set(buttons)) or not set(buttons) <= BUTTONS:
             raise ValueError('按键字段无效')
         return axes, set(buttons)
+    def roam(self, owner, op):
+        self.events()
+        if self.failure:
+            return self.status(False, self.failure)
+        if op == 'start':
+            if self.robot.request('robot.policies').get('sitting') is True:
+                return self.status(False, '鸭子正在坐下，请先起立并站稳')
+            if (self.owner not in (None, owner) or self.mode != 'drive'
+                    or self.deadline is not None or self.local_pulse_at is not None):
+                return self.status(False, '请先退出其他控制模式并松开手柄')
+            self.roam_session = int.from_bytes(os.urandom(8), 'big') or 1
+            self.mode, self.owner = 'roam', owner
+        elif (op != 'pulse' or self.mode != 'roam' or self.owner != owner
+                or self.deadline is None or self.clock() >= self.deadline):
+            return self.status(False, '自由溜达已结束，请重新开启')
+        self.deadline = self.clock() + .4
+        result = self.robot.request('robot.roam', {'op':op, 'session':self.roam_session})
+        self.events()
+        if self.failure or self.owner != owner or self.expired():
+            return self.status(False, '自由溜达已中断')
+        if not isinstance(result, dict) or not result.get('phase'):
+            self.release()
+            return self.status(False, '请更新支持自由溜达的 robotd')
+        return dict(self.status(), roam_phase=result['phase'])
+
+    def mapping(self, change):
+        if not isinstance(change, dict) or set(change) not in (set(), {'button','skill'}):
+            raise ValueError('按键设置无效')
+        rows = self.robot.request('pad.bindings')['bindings']
+        policies = self.robot.request('robot.policies')
+        builtins = self.robot.request('robot.skills').get('built_in', [])
+        skills = list(dict.fromkeys([*builtins, *policies.get('skills', [])]))
+        if change:
+            key, skill = change['button'], change['skill']
+            if key not in BINDABLE or not any(row['button'] == key for row in rows):
+                return self.status(False, '当前固件不支持这个按键')
+            if skill is not None and skill not in skills:
+                return self.status(False, '请从当前鸭子的可用动作中选择')
+            if self.mode != 'drive' or self.deadline is not None or self.local_pulse_at is not None:
+                return self.status(False, '请先退出其他模式并松开按键')
+            bus = self.robot.request('robot.busStatus')
+            if bus.get('mode') != 'motion':
+                return self.status(False, '请先切到运行模式')
+            args = {'button':key}
+            if skill is not None:
+                args['skill'] = skill
+            self.robot.request('pad.bind', args)
+            self.bindings = None
+            rows = self.robot.request('pad.bindings')['bindings']
+            saved = next((row for row in rows if row['button'] == key), None)
+            if not saved or (saved['overridden'] if skill is None else saved['skill'] != skill):
+                return self.status(False, '保存后回读不一致，请刷新')
+        return dict(self.status(), mapping={'bindings':rows,'skills':skills})
+
     def command(self, request):
         if not isinstance(request,dict):
             raise ValueError('输入命令无效')
@@ -287,11 +346,17 @@ class Input:
         if action != 'state':
             raise ValueError('输入命令无效')
         frame = request.get('frame')
+        if isinstance(frame, dict) and set(frame) == {'mapping'}:
+            return self.mapping(frame['mapping'])
+        if isinstance(frame, dict) and set(frame) == {'roam'}:
+            return self.roam(owner, frame['roam'])
         if isinstance(frame, dict) and set(frame) == {'singer'}:
             return self.sing(owner, frame['singer'], (request.get('context') or {}).get('settings') or {})
         if self.mode == 'singer' and self.owner == owner:
             return self.status(False, '请先结束弹唱')
         axes, buttons = self.frame(frame)
+        if self.mode == 'roam':
+            self.release()
         self.events()
         if self.failure or self.real:
             return self.status(False, self.failure or '实体手柄已接管；网页输入已丢弃')
@@ -367,18 +432,17 @@ class Input:
             if self.select_at is not None and not self.shutdown_sent:
                 intent('robot.relax')
             self.select_at = None
-        # Bindings come from the authoritative feedback already received by the PC.
-        if self.bindings is None and (down & {'a','x','rb'} or axes['dy'] == 1):
-            report=intent('pad.bindings')
-            self.bindings={row['button']:row['skill'] for row in report['bindings']}
+        directions = {name for (axis, value), name in DIRECTIONS.items() if axes[axis] == value}
+        pressed = (buttons | directions) - self.previous
+        if pressed.intersection(BINDABLE):
+            # Resolve every new press against the duck, not a previous browser session.
+            report = intent('pad.bindings')
+            self.bindings = {row['button']:row['skill'] for row in report['bindings']}
         bindings = self.bindings or {}
-        skills = [bindings.get(button) for button in down & {'a','x','rb'}]
-        if axes['dy'] == 1 and 'dpad_down' not in self.previous:
-            skills.append(bindings.get('dpad_down'))
-        for skill in skills:
-            if skill:
-                intent('robot.do', {'skill':skill})
-        if 'x' in buttons and 'x' not in down and bindings.get('x'):
+        for key in BINDABLE:
+            if key in pressed and bindings.get(key):
+                intent('robot.do', {'skill':bindings[key]})
+        if 'x' in buttons and 'x' not in down and bindings.get('x') == 'roulade':
             calls.append(('robot.do', {'skill':bindings['x']}))
         def stick(key):
             value = axes[key]
@@ -405,7 +469,7 @@ class Input:
             self.release()
             return self.status(False,'输入已过期，未补发；请重新操作')
         self.robot.notify(calls)
-        self.previous = buttons | ({'dpad_down'} if axes['dy'] == 1 else set())
+        self.previous = buttons | directions
         self.prev_lt, self.prev_rt = lt, rt
         return self.status()
 

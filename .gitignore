@@ -59,3 +59,6 @@ _diskcheck_tmp.txt
 
 # Local color studio, not published
 07-ColorStudio/
+
+# Private skill store and its data
+/08-PolicesStore/

@@ -160,6 +160,7 @@ def main():
                 raw,
                 0o755,
             )
+        _add_tree(archive, OUT_DIR / "motion-plaza", "motion-plaza")
         _add_tree(archive, XIAOZHI, "xiaozhi-bobotd")
         _add_bytes(
             archive,

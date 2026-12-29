@@ -44,6 +44,7 @@ const SERVOS = [
 ];
 
 const hints = {
+  skills: '查看鸭子已装动作。安装或更新前请先停止并松开，完成后可到运行页设置手柄。',
   singer: '输入歌词后按回车，用键盘弹唱。实体联动请先在运行页连接鸭子并回 HOME。Esc 停止联动。',
   debug: '调试是校准机器，需要将每个关节都转到标准位置校准',
   run: '运行是运动模式，用来操纵鸭子。点调试会切回标定模式。',
@@ -51,12 +52,13 @@ const hints = {
   numbering: '舵机编号经 HAT UART 扫描、改号、互换 ID、单颗中位；不另接 URT2。',
 };
 
-const MODE_TAB_IDS = {hardware:'bobo-tab-hardware',numbering:'bobo-tab-numbering',debug:'bobo-tab-debug',run:'bobo-tab-run',singer:'bobo-tab-singer'};
+const MODE_TAB_IDS = {hardware:'bobo-tab-hardware',numbering:'bobo-tab-numbering',debug:'bobo-tab-debug',run:'bobo-tab-run',skills:'bobo-tab-skills',singer:'bobo-tab-singer'};
 
 let underlyingTab = 'debug';
 export function paintModeTabs(selected) {
   underlyingTab = selected;
   if (document.body.classList.contains('singer-open')) selected = 'singer';
+  if (document.body.classList.contains('skills-open')) selected='skills';
   for (const [key, id] of Object.entries(MODE_TAB_IDS)) {
     const el = document.getElementById(id);
     if (!el) continue;
@@ -615,27 +617,28 @@ export function syncRobotMode(mode, known) {
   apply(ui);
 }
 
-function mountSinger(controls) {
-  const panel = document.getElementById('singer-panel');
-  const frame = document.getElementById('singer-frame');
-  const tab = document.getElementById('bobo-tab-singer');
+function mountPanel(controls,name) {
+  const panel = document.getElementById(name+'-panel');
+  const frame = document.getElementById(name+'-frame');
+  const tab = document.getElementById('bobo-tab-'+name);
   if (!panel || !frame || !tab) return;
 
   function leave() {
     if (panel.hidden) return;
     frame.contentDocument?.dispatchEvent(new Event('bobo-suspend'));
     panel.hidden = true;
-    document.body.classList.remove('singer-open');
+    document.body.classList.remove(name+'-open');
     paintModeTabs(underlyingTab);
     window.dispatchEvent(new Event('resize'));
   }
   tab.addEventListener('click', () => {
     if (!panel.hidden) { frame.focus(); return; }
     controls?.suspend();
-    document.body.classList.add('singer-open');
+    document.body.classList.add(name+'-open');
     panel.hidden = false;
     paintModeTabs(underlyingTab);
-    if (!frame.hasAttribute('src')) frame.src = '/singer/index.html';
+    if (!frame.hasAttribute('src')) frame.src = '/'+name+'/index.html';
+    else frame.contentDocument?.dispatchEvent(new Event('bobo-resume'));
     frame.focus();
   });
   document.querySelector('.bobo-tabs')?.addEventListener('click', e => {
@@ -648,7 +651,8 @@ function mountSinger(controls) {
 }
 
 export function mountBoBoMaker(controls) {
-  mountSinger(controls);
+  mountPanel(controls,'singer');
+  mountPanel(controls,'skills');
   ensureBay();
   let mode = readMode();
   apply(mode);

@@ -22,6 +22,8 @@ mod body_imu;
 mod chorale;
 mod communication_stats;
 mod control;
+mod plaza;
+mod pick_mouth;
 mod feetech_commissioning;
 mod feetech_read_only;
 mod home_start;
@@ -37,6 +39,8 @@ mod soc;
 mod sound;
 mod telemetry_geometry;
 mod telemetry_system;
+mod autonomous;
+mod roam_depth;
 mod theremin;
 
 use std::path::{Path, PathBuf};
@@ -609,6 +613,9 @@ fn drop_unloadable_overrides_with(
 }
 
 struct RobotState {
+    roam: std::sync::Mutex<Option<autonomous::Session>>,
+    roam_exit: AtomicU8,
+    roam_near: AtomicU32,
     read_only: AtomicBool,
     commissioning: AtomicBool,
     feetech: bool,
@@ -833,6 +840,9 @@ impl RobotState {
             expression_amp = amp;
         }
         Self {
+            roam: std::sync::Mutex::new(None),
+            roam_exit: AtomicU8::new(0),
+            roam_near: AtomicU32::new(0),
             read_only: AtomicBool::new(false),
             commissioning: AtomicBool::new(false),
             feetech: params.bus.protocol == params::BusProtocol::Feetech,
@@ -1110,7 +1120,7 @@ async fn main() -> ExitCode {
         println!(
             "{}",
             serde_json::json!({"build":feetech_commissioning::BUILD,
-            "official_version":env!("CARGO_PKG_VERSION"),"model_api":2})
+            "official_version":env!("CARGO_PKG_VERSION"),"model_api":2,"plaza_guard":1})
         );
         return ExitCode::SUCCESS;
     }
@@ -2446,6 +2456,8 @@ async fn control_loop<T: RobotIo>(
     // Share one depth subscription. Only the musical mode needs audio and opt-in.
     let mut depth =
         theremin::Theremin::spawn(params.theremin.socket.clone(), params.theremin.hand());
+    let projector = kinematics::tof::Reprojector::alpha();
+    let mut was_roaming = false;
     let mut pick_open = 0.0_f64;
     // How far the beak is open for the chorale, slewed across ticks — see where it is written.
     let mut chorale_mouth = 0.0f64;
@@ -2599,6 +2611,67 @@ async fn control_loop<T: RobotIo>(
         // As upstream: IMU readiness gates policy inference below; it does not
         // manufacture a robot.relax request. Failed observations coast then hold.
         let mut snapshot = intents.snapshot();
+        // Only a live console session can supply a command. Never wait on IPC
+        // in the control thread, and never persist synthetic pose or velocity.
+        let roam_motion = state.roam.try_lock().ok().and_then(|mut slot| {
+            let ready = snapshot.enabled
+                && bringup == Bringup::Ready
+                && !powered_off
+                && shutdown_sit.is_none()
+                && !home_recovery
+                && limp_fall == LimpFall::Idle
+                && !safety.fallen()
+                && safety.imu_ready()
+                && !snapshot.pose.active
+                && snapshot.command.twist == [0.0; 3]
+                && state.mode.load(Ordering::Relaxed) == 0
+                && !state.commissioning.load(Ordering::Relaxed)
+                && !state.read_only.load(Ordering::Relaxed)
+                && controller
+                    .as_ref()
+                    .is_some_and(|c| !c.busy() && !c.is_sitting());
+            let now = Instant::now();
+            let Some(session) = slot.as_mut() else {
+                if ready && twist_ema.iter().all(|x| x.abs()<0.01)
+                    && fresh.as_ref().is_some_and(|s| s.imu.gravity[2] < -0.90)
+                {
+                    depth.observe_idle_edge(now);
+                }
+                return None;
+            };
+            let distance = fresh.as_ref().filter(|_| ready).and_then(|sample| {
+                let head = mapping::head_joints_of(&sample.positions);
+                depth.front_mm(now, &projector, head, sample.imu.gravity)
+            });
+            let motion = if ready && fresh.is_some() {
+                session.update(now, distance.map(|(mm,away,_)|(mm,away)), Duration::from_millis(params.safety.deadman_ms))
+            } else { None };
+            if motion.is_none() {
+                let reason = if !ready || fresh.is_none() { 1 }
+                    else if distance.is_none() { 2 }
+                    else if let Some((mm,_,index))=distance.filter(|d|d.0<180) {
+                        state.roam_near.store((index as u32)<<16 | u32::from(mm),Ordering::Relaxed);
+                        5
+                    }
+                    else { 3 };
+                state.roam_exit.store(reason, Ordering::Relaxed);
+                *slot = None;
+            }
+            motion
+        });
+        if let Some(motion) = &roam_motion {
+            snapshot.command.twist = motion.twist;
+            snapshot.command.head = [0.0, 0.0, motion.yaw, 0.0];
+            snapshot.twist_age = motion.age;
+            snapshot.pose.active = motion.pitch > 0.0;
+            snapshot.pose.body = [0.0, 0.0, motion.pitch];
+            if motion.twist == [0.0; 3] {
+                twist_ema = [0.0; 3];
+            }
+        } else if was_roaming {
+            twist_ema = [0.0; 3];
+        }
+        was_roaming = roam_motion.is_some();
         let (gated, deadman) = safety.gate(snapshot.command, snapshot.twist_age);
         let mut limits: Vec<duck_control::safety::Limit> = deadman.into_iter().collect();
 
@@ -2784,10 +2857,11 @@ async fn control_loop<T: RobotIo>(
                         Ok(()) => tracing::warn!(skill = what, "skill started"),
                         Err(reason) => tracing::warn!(skill = what, reason, "skill refused"),
                     };
-                    if requests.ground_pick && !home_recovery && !safety.fallen() {
+                    let protected = matches!(controller.driving(), Some(Driving::Skill(ref n)) if plaza::guarded(n));
+                    if !protected && requests.ground_pick && !home_recovery && !safety.fallen() {
                         outcome("ground_pick", controller.start_ground_pick());
                     }
-                    if requests.sit_toggle && !home_recovery {
+                    if !protected && requests.sit_toggle && !home_recovery {
                         match controller.sit_toggle() {
                             Ok(direction) => tracing::warn!(direction, "sit toggle"),
                             Err(reason) => tracing::warn!(reason, "sit toggle refused"),
@@ -2804,6 +2878,25 @@ async fn control_loop<T: RobotIo>(
                             .unwrap_or_else(|| index.to_string());
                         if home_recovery && name != "stand_test" {
                             continue;
+                        }
+                        if protected {
+                            continue;
+                        }
+                        if plaza::guarded(&name) {
+                            let ready = feetech && safety.imu_ready()
+                                && !powered_off && limp_fall == LimpFall::Idle
+                                && !snapshot.pose.active && roam_motion.is_none()
+                                && state.mode.load(Ordering::Relaxed) == 0
+                                && !controller.busy() && !controller.is_sitting()
+                                && matches!(controller.driving(), Some(Driving::Walk | Driving::Stand))
+                                && requests.skills.count_ones() == 1
+                                && !requests.sit_toggle && !requests.ground_pick
+                                && plaza::ready(&name, fresh.as_ref().map(|s| s.imu.gravity[2]),
+                                    safety.fallen(), snapshot.command.twist, twist_ema);
+                            if !ready {
+                                tracing::warn!(skill = %name, "skill refused: check IMU, orientation and neutral controls");
+                                continue;
+                            }
                         }
                         match controller.start_skill(index) {
                             Ok(true) => tracing::warn!(skill = %name, "skill started"),
@@ -4032,10 +4125,17 @@ async fn control_loop<T: RobotIo>(
                     && snapshot.pose.body[2] >= 0.12
                     && matches!(policy_label.as_ref(), "stand" | "walk")));
         if normal_mouth && bending && snapshot.mouth == 0.0 {
-            // Smooth zone noise without retaining an opening after losing the sensor.
-            pick_open = match depth.pick_opening(tick_start) {
-                Some(open) => pick_open + (open - pick_open) * 0.3,
-                None => 0.0,
+            let cycle = controller.as_ref().and_then(|c| c.pick_cycle());
+            // The final pick tick has already cleared the controller's phase.
+            pick_open = if policy_label == "ground_pick" && cycle.is_none() {
+                0.0
+            } else {
+                pick_mouth::next(
+                    pick_open,
+                    depth.pick_opening(tick_start),
+                    cycle,
+                    period.as_secs_f64(),
+                )
             };
         } else {
             pick_open = 0.0;
@@ -4874,6 +4974,99 @@ async fn handle(
                 continue;
             }
         };
+
+        if request.method == "robot.padTakeover" && request.id.is_none() {
+            let mut slot = state.roam.lock().expect("roam session");
+            if slot.take().is_some() {
+                state.roam_exit.store(4, Ordering::Relaxed);
+            }
+            continue;
+        }
+        if request.method == "robot.roam" {
+            // Release on channel close is a notification, without a reply ID.
+            if request.id.is_none() && let Some(args) = request.params.as_ref()
+                && args["op"] == "stop" {
+                let mut slot = state.roam.lock().expect("roam session");
+                if slot.as_ref().is_some_and(|s| Some(s.id) == args["session"].as_u64()) {
+                    *slot = None;
+                }
+            }
+            if let Some(id) = request.id {
+                let args = request.params.unwrap_or_default();
+                let token = args["session"].as_u64().unwrap_or(0);
+                let op = args["op"].as_str().unwrap_or("");
+                let now = Instant::now();
+                let phase = {
+                    let mut slot = state.roam.lock().expect("roam session");
+                    match op {
+                        "start" if token != 0 && slot.is_none() => {
+                            state.roam_exit.store(0, Ordering::Relaxed);
+                            *slot = Some(autonomous::Session::new(token, now));
+                            Some("检查姿态和 ToF")
+                        }
+                        "pulse" => slot
+                            .as_mut()
+                            .filter(|s| s.id == token)
+                            .and_then(|s| s.renew(now)),
+                        "stop" if slot.as_ref().is_some_and(|s| s.id == token) => {
+                            *slot = None;
+                            Some("已停止")
+                        }
+                        _ => None,
+                    }
+                };
+                let near=state.roam_near.load(Ordering::Relaxed);
+                let detail;
+                let result = serde_json::json!({
+                    "accepted":phase.is_some(), "phase":phase,
+                    "reason":if phase.is_none() {
+                        match state.roam_exit.load(Ordering::Relaxed) {
+                            1 => "运动反馈或姿态不满足，请站稳、退出其他动作并回中摇杆",
+                            2 => "ToF 深度帧缺失、过期或有效点不足，请检查测距画面和 tofd",
+                            3 => "前方过近、持续受阻或续期超时，已停步",
+                            4 => "手柄或其他控制指令已接管",
+                            5 => {
+                                detail=format!("ToF 分区 {} 距离 {} mm，已保护停步",near>>16,near&65535);
+                                detail.as_str()
+                            },
+                            _ => "溜达会话不可用，请检查连接后重新开启",
+                        }
+                    } else { "" }
+                });
+                write_line(&mut write_half, &proto::Response::ok(Some(id), &result)).await?;
+            }
+            continue;
+        }
+        // padd sends a closed mouth every tick and periodic zero velocity even at rest.
+        let idle_pad = request.id.is_none() && request.params.as_ref().is_some_and(|p| {
+            match request.method.as_str() {
+                "robot.move" => ["vx", "vy", "vyaw"].iter().all(|k| p[*k].as_f64() == Some(0.0)),
+                "robot.mouth" => p["open"].as_f64() == Some(0.0),
+                _ => false,
+            }
+        });
+        if !idle_pad && matches!(
+            request.method.as_str(),
+            "robot.move"
+                | "robot.head"
+                | "robot.pose"
+                | "robot.mouth"
+                | "robot.do"
+                | "robot.stop"
+                | "robot.relax"
+                | "robot.init"
+                | "robot.enable"
+                | "robot.shutdown"
+                | "robot.setMode"
+                | "robot.loadPolicy"
+                | "robot.busCommand"
+                | "robot.theremin"
+        ) {
+            let mut slot = state.roam.lock().expect("roam session");
+            if slot.take().is_some() {
+                state.roam_exit.store(4, Ordering::Relaxed);
+            }
+        }
 
         if request.method == proto::method::ROBOT_RAW_SUBSCRIBE {
             if let Some(id) = request.id.clone() {

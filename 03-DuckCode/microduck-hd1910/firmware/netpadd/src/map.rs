@@ -113,7 +113,7 @@ impl Mapper {
         if frame.pressed.contains(Buttons::R3) || frame.pressed.contains(Buttons::HOME) {
             out.push(proto::Call::RobotVoice);
         }
-        if frame.pressed.contains(Buttons::RIGHT) {
+        if self.bindings.dpad_right.is_empty() && frame.pressed.contains(Buttons::RIGHT) {
             self.up = false;
             out.push(proto::Call::RobotRebootMotors(
                 proto::RebootMotorsParams::default(),
@@ -125,7 +125,10 @@ impl Mapper {
             (Buttons::X, "x"),
             (Buttons::LB, "lb"),
             (Buttons::RB, "rb"),
+            (Buttons::UP, "dpad_up"),
             (Buttons::DOWN, "dpad_down"),
+            (Buttons::LEFT, "dpad_left"),
+            (Buttons::RIGHT, "dpad_right"),
         ] {
             if frame.pressed.contains(bit) {
                 let skill = self.bindings.skill(name).unwrap_or_default();
@@ -137,7 +140,7 @@ impl Mapper {
             }
         }
         let held_x = self.bindings.skill("x").unwrap_or_default();
-        if frame.held.contains(Buttons::X) && !frame.pressed.contains(Buttons::X) && !held_x.is_empty()
+        if frame.held.contains(Buttons::X) && !frame.pressed.contains(Buttons::X) && held_x == "roulade"
         {
             out.push(proto::Call::RobotDo(proto::DoParams {
                 skill: held_x.to_owned(),
@@ -165,7 +168,7 @@ impl Mapper {
             self.shutdown_sent = false;
         }
 
-        if frame.held.contains(Buttons::UP) {
+        if self.bindings.dpad_up.is_empty() && frame.held.contains(Buttons::UP) {
             let since = *self.dpad_up_since.get_or_insert(now);
             if now.duration_since(since) >= MODE_HOLD && !self.mode_switch_sent {
                 self.mode_switch_sent = true;
@@ -179,7 +182,7 @@ impl Mapper {
             self.mode_switch_sent = false;
         }
 
-        if self.roller && frame.held.contains(Buttons::LEFT) {
+        if self.bindings.dpad_left.is_empty() && self.roller && frame.held.contains(Buttons::LEFT) {
             let since = *self.dpad_left_since.get_or_insert(now);
             if now.duration_since(since) >= ROLLER_ACTION_HOLD && !self.roller_action_sent {
                 self.roller_action_sent = true;
@@ -264,4 +267,38 @@ impl Mapper {
 
 pub fn still_calls() -> Vec<proto::Call> {
     vec![proto::Call::RobotMove(proto::MoveParams::default())]
+}
+
+#[cfg(test)]
+mod binding_tests {
+    use super::*;
+
+    #[test]
+    fn direction_skills_replace_native_actions_even_when_held() {
+        for (key, bit) in [
+            ("a", Buttons::A), ("x", Buttons::X), ("lb", Buttons::LB), ("rb", Buttons::RB),
+            ("dpad_up", Buttons::UP), ("dpad_down", Buttons::DOWN),
+            ("dpad_left", Buttons::LEFT), ("dpad_right", Buttons::RIGHT),
+        ] {
+            let mut pad = PadParams::default();
+            assert!(pad.bind(key, "sit_toggle"));
+            let mut mapper = Mapper::new(true, false, pad);
+            let now = Instant::now();
+            let mut frame = PadFrame { pressed: bit, held: bit, ..Default::default() };
+            let mut calls = mapper.tick(&frame, now);
+            frame.pressed = Buttons::NONE;
+            calls.extend(mapper.tick(&frame, now + Duration::from_secs(4)));
+            assert_eq!(calls.iter().filter(|c| matches!(c, proto::Call::RobotDo(p) if p.skill == "sit_toggle")).count(), 1);
+            assert!(!calls.iter().any(|c| matches!(c, proto::Call::RobotSetMode(_) | proto::Call::RobotRebootMotors(_))));
+        }
+    }
+
+    #[test]
+    fn defaults_keep_y_and_right() {
+        let mut mapper = Mapper::new(false, false, PadParams::default());
+        let frame = PadFrame { pressed: Buttons::Y | Buttons::RIGHT, ..Default::default() };
+        let calls = mapper.tick(&frame, Instant::now());
+        assert!(mapper.mode == Mode::Head);
+        assert!(calls.iter().any(|c| matches!(c, proto::Call::RobotRebootMotors(_))));
+    }
 }

@@ -631,6 +631,29 @@ fn writable_hint(path: &Path, e: &std::io::Error) -> String {
     }
 }
 
+// Keep new bindings out of the shared, deny_unknown_fields robotd.toml.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ExtraPad {
+    dpad_up: String,
+    dpad_left: String,
+    dpad_right: String,
+}
+
+fn extra_pad(path: &Path) -> Result<ExtraPad, String> {
+    let file = path.with_extension("pad.toml");
+    match std::fs::read_to_string(&file) {
+        Ok(s) => toml::from_str(&s).map_err(|e| format!("{}: {e}", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ExtraPad::default()),
+        Err(e) => Err(format!("{}: {e}", file.display())),
+    }
+}
+
+pub fn pad_stamp(path: &Path) -> [Option<std::time::SystemTime>; 2] {
+    [path, path.with_extension("pad.toml").as_path()]
+        .map(|file| std::fs::metadata(file).and_then(|m| m.modified()).ok())
+}
+
 /// The pad's button bindings as the daemon resolves them — config over the defaults.
 pub fn pad_bindings(path: &Path) -> Result<crate::PadParams, String> {
     let text = match std::fs::read_to_string(path) {
@@ -638,8 +661,14 @@ pub fn pad_bindings(path: &Path) -> Result<crate::PadParams, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
     };
+    let extra = extra_pad(path)?;
     toml::from_str::<Params>(&text)
-        .map(|params| params.pad)
+        .map(|params| crate::PadParams {
+            dpad_up: extra.dpad_up,
+            dpad_left: extra.dpad_left,
+            dpad_right: extra.dpad_right,
+            ..params.pad
+        })
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -650,6 +679,27 @@ pub fn pad_bindings(path: &Path) -> Result<crate::PadParams, String> {
 /// *removed* rather than written out, keeping the file a list of decisions — which is also what
 /// makes `robotctl configure --list` mean something.
 pub fn bind_pad(path: &Path, button: &str, skill: &str) -> Result<(), String> {
+    if matches!(button, "dpad_up" | "dpad_left" | "dpad_right") {
+        let _guard = lock(path)?;
+        let mut extra = extra_pad(path)?;
+        match button {
+            "dpad_up" => extra.dpad_up = skill.to_owned(),
+            "dpad_left" => extra.dpad_left = skill.to_owned(),
+            _ => extra.dpad_right = skill.to_owned(),
+        }
+        let text = toml::to_string(&extra).map_err(|e| e.to_string())?;
+        let file = path.with_extension("pad.toml");
+        let tmp = file.with_extension("toml.new");
+        let mut staged = std::fs::File::create(&tmp).map_err(|e| writable_hint(&tmp, &e))?;
+        staged.write_all(text.as_bytes())
+            .and_then(|_| staged.sync_all())
+            .and_then(|_| std::fs::rename(&tmp, &file))
+            .map_err(|e| writable_hint(&file, &e))?;
+        if let Some(dir) = file.parent().and_then(|d| std::fs::File::open(d).ok()) {
+            let _ = dir.sync_all();
+        }
+        return Ok(());
+    }
     let mut model = Model::load(path)?;
     let key = format!("pad.{button}");
     let entry = REGISTRY
@@ -994,6 +1044,27 @@ mod tests {
         // A set key hints nothing — the value speaks for itself.
         m.edit(entry("policy.legs_lowpass"), "0.6").expect("edits");
         assert_eq!(hint(&m, "policy.legs_lowpass"), None);
+    }
+
+    #[test]
+    fn direction_overrides_do_not_change_shared_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("robotd.toml");
+        let original = "[pad]\na = \"ground_pick\"\n";
+        std::fs::write(&path, original).unwrap();
+        let stamp = super::pad_stamp(&path);
+        for key in ["dpad_up", "dpad_left", "dpad_right"] {
+            super::bind_pad(&path, key, "kick_left").unwrap();
+        }
+        assert_ne!(stamp, super::pad_stamp(&path));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        super::bind_pad(&path, "dpad_up", "").unwrap();
+        let pad = super::pad_bindings(&path).unwrap();
+        assert!(pad.dpad_up.is_empty());
+        assert_eq!(pad.dpad_left, "kick_left");
+        assert_eq!(pad.dpad_right, "kick_left");
+        assert!(pad.skill("y").is_none());
+        assert!(pad.skill("rt").is_none());
     }
 
     /// **Binding a button writes one key and leaves the file alone otherwise.** It goes through

@@ -39,6 +39,8 @@ if [ ! -f /opt/robot/daemon/current/bin/robotd ]; then
 	exit 1
 fi
 
+python3 "$HERE/motion-plaza/install.py"
+
 echo "==> 安装 xiaozhi-bobotd"
 export DEBIAN_FRONTEND=noninteractive
 apt-get install -y python3-venv python3-pip libportaudio2 libopus0 >/dev/null 2>&1 || true

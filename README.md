@@ -44,6 +44,12 @@
 
 ## 近期改动
 
+### 本次更新 · 手柄动作配置与头部通风
+
+- **桌面中控** 在「运行 → 手柄按键映射」给 A、X、LB、RB 和四个方向键分配动作。新增「鸭子技能」页，可查看已安装技能并连接技能商店。[查看配置步骤](#手柄按键映射)
+- **鸭子端** 同步更新运动服务、实体手柄和网络手柄。新增基于 ToF 的自由溜达，调整拾取动作，让鸭子抬头时逐步合嘴。新增深蹲后起立、抖一抖、倒立、跳跃四个[扩展动作包](03-DuckCode/microduck-hd1910/firmware/deploy2tf/motion-plaza/README.md)，安装后默认按键不变。
+- **飞特版 3D 打印件** 头盖改用波形通风槽，头下壳增加 11 条等长直槽。旧文件 `头部集成板.stl` 由 `头下壳.stl` 替代。[查看打印件和装配说明](01-3DPrint/02-HD-1910-C001/README.md)
+
 ### 2026-12-26
 
 - **桌面中控**新增键盘弹唱、自动选音、循环伴奏、动作预览和实体鸭联动。下载包已包含引擎、词典和三段伴奏。
@@ -104,7 +110,7 @@ MicroDuck-BoBoRedesign/
 按舵机型号分为两套，**两套模型不能混用**：选择哪套取决于你买的是 XL330 还是 HD-1910。
 
 - **`01-XL330-M288-T/`** —— 适配原版 Dynamixel XL330-M288-T 的 STL。文件名带数量后缀（如 `左脚x1.stl`、`大腿固定件x2.stl`、`舵盘x4.stl`），共 28 个 STL 文件；目录内 `CHANGELOG.md` 记录了 2026-09-19 的装配与结构改进。
-- **`02-HD-1910-C001/`** —— 适配飞特 HD-1910-C001 的 STL，是当前主推且已验证打印装配的方案。
+- **`02-HD-1910-C001/`** —— 适配飞特 HD-1910-C001 的 STL，是当前主推方案。原版已验证打印装配，本次更新的头盖与头下壳尚待实机试装。
   - `stl模型/`：按颜色/材料分盘——`TPU部分/`（脚底、滑轮）、`支撑部分/`、`橙色部分/`、`躯体部分/`、`黑色部分/`；
   - `支撑部分/脸-IMX219.stl`：IMX219 摄像头脸壳；`躯体部分/banana_pcb_locker_香蕉形PCB锁扣.stl`：香蕉形 PCB 锁扣；`躯体部分/电池仓_加厚卡扣_HUB优化_IMU定位_香蕉板优化.stl`：加厚卡扣、Hub、IMU 定位和香蕉板一体的电池仓；
   - 打印建议：外壳件 PLA/PETG、层高 0.2 mm、填充 ≥20%；TPU 件 85A–95A、填充 15%–20%；支撑建议树状支撑。详见该目录 README。
@@ -136,7 +142,21 @@ MicroDuck-BoBoRedesign/
 | `tools/` | 本地编译脚本 | `tools/build-firmware.sh` |
 | `LICENSES/` | `Apache-2.0.txt`、`Personal-NonCommercial.txt` | — |
 
-**BoBo 语音（近期重点）：**
+#### 手柄按键映射
+
+**先更新两端。** 使用本仓库的[桌面中控包](03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip)，鸭子端需配套更新 `robotd`、`padd`、`netpadd`。解压中控包不会更新 TF 卡里的程序。板端部署和默认键位见 [R18 使用方法](03-DuckCode/microduck-hd1910/firmware/R18-使用方法.md#手柄按键映射)。
+
+1. 连接鸭子，进入「运行」。退出自由溜达，松开按键，让摇杆回中，在模拟手柄下方展开「手柄按键映射」。
+2. 选一个按键，从鸭子返回的列表里选动作，点击该行「保存」。等中控回读确认，约 1 秒后生效。「恢复」只还原当前按键。
+3. 更换设备、切换策略或增删技能后点「刷新」。方向键绑定动作后会替代原功能，恢复默认后原功能重新生效。Y 和 B 仍分别控制头部与身体姿态。
+
+可绑定的是单次动作及已配置的技能。行走、站立等持续策略不能直接绑定成单次动作。「鸭子技能」页安装技能后不会自动执行。商店需要单独运行的服务，默认连接 `http://127.0.0.1:8765`，可用 `BOBO_SKILL_STORE` 指定地址。
+
+#### 自由溜达
+
+需要新版 `robotd` 和 `tofd` 提供的 8×8 深度数据。启用行走策略、站稳后，在「运行」页选择「开启自由溜达」。按 Esc、操作手柄或点击「停止溜达」可退出，退出后仍保持平衡控制。使用条件和传感器限制见 [R18 自由溜达说明](03-DuckCode/microduck-hd1910/firmware/R18-使用方法.md#自由溜达桌面中控)。
+
+#### BoBo 语音
 
 - 当前通话由 `xiaozhi-bobotd` 里的 py-xiaozhi 完成。R3 / 菜单键（及网页手柄 R3）接通/挂断。
 - AIC3104 采集和播放锁在 48000 Hz，避免麦克风开着时喇叭按 44100 Hz 打开失败、通话接通却没有声音。
@@ -144,7 +164,7 @@ MicroDuck-BoBoRedesign/
 - 空闲时 Python 不占声卡；接通时停 `duckmix-capture`，挂断后再开，LT/RT 叫声可继续。
 - 说话时按 `llm.emotion` 做稀疏头部动作；关键词表可在中控编辑，热更新到 `/var/lib/robot/bobo-keywords.json`。
 
-**BoBoMaker 系统镜像与中控包：**
+#### BoBoMaker 系统镜像与中控包
 
 - 系统镜像：百度网盘「[Microduck-BoBoR18-20261202-v2.xz](https://pan.baidu.com/s/1wVs9DvYbNtQNYwfujdzZhg?pwd=8arm)」，提取码 `8arm`。下载后解压，用 Win32 Disk Imager 直接选择 `img` 写入 TF 卡，卡容量不小于 29.1GB。镜像按约 32GB 的卡制作；64GB 或更大的卡也可以写，写入只占用前面约 29.1GB，多出来的空间不会自动扩成整张卡。
 - 机器人中控：[`firmware/Microduck-BoBoMaker-Console.zip`](03-DuckCode/microduck-hd1910/firmware/Microduck-BoBoMaker-Console.zip)。解压后运行 `start.cmd` 或 `bash start.command`，页面 `http://127.0.0.1:8090`。

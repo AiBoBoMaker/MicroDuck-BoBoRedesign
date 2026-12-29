@@ -365,6 +365,10 @@ impl Controller {
         2.0 * self.skills.sitstand_ramp_s
     }
 
+    pub fn pick_cycle(&self) -> Option<(f64, f64)> {
+        self.ground_pick.map(|phase| (phase, self.skills.ground_pick_period))
+    }
+
     pub fn is_sitting(&self) -> bool {
         self.sit == Sit::Sitting
     }
@@ -721,7 +725,7 @@ impl Controller {
         );
         let (head_filter, legs_filter) = execution.map_or_else(
             || {
-                if target_filter_passthrough {
+                if target_filter_passthrough || matches!(label.as_ref(), "hop_stable" | "hop_stable:unwind" | "handstand") {
                     (1.0, 1.0)
                 } else {
                     (

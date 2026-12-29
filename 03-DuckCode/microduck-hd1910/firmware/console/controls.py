@@ -254,6 +254,15 @@ class Controller:
             except ValueError as exc:raise ControlError(str(exc)) from None
             if action=='webpad_state':
                 s=self.store.snapshot();bus=s.get('bus',{})
+                if 'mapping' in frame and frame['mapping'] and (
+                        s.get('service_sample_fresh') is not True or bus.get('mode') != 'motion' or bus.get('phase') != 'control'):
+                    raise ControlError('请等运行模式恢复实时反馈后再保存按键')
+                if 'roam' in frame:
+                    native = bus.get('native') or {}
+                    if (s.get('service_sample_fresh') is not True or bus.get('homed') is not True
+                            or bus.get('policy_enabled') is not True or bus.get('torque_off_pending')
+                            or native.get('imu_ready') is not True or native.get('torque_state_confirmed') is not True):
+                        raise ControlError('自由溜达需要实时反馈、HOME、行走策略和就绪的 IMU')
                 if 'singer' in frame and (s.get('service_sample_fresh') is not True or
                         bus.get('homed') is not True or bus.get('torque_off_pending')):
                     raise ControlError('弹唱需要实时反馈，请先在中控回 HOME')

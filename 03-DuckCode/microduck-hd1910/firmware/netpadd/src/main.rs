@@ -109,7 +109,8 @@ async fn serve(args: Args, params: robotd_params::Params) -> std::process::ExitC
     };
     let roller = mode.mode == "roller";
     let roller_spin = mode.roller_action.as_deref() == Some("spin");
-    let mut mapper = Mapper::new(roller, roller_spin, params.pad.clone());
+    let bindings = robotd_params::edit::pad_bindings(&args.config).unwrap_or_else(|_| params.pad.clone());
+    let mut mapper = Mapper::new(roller, roller_spin, bindings);
     tracing::warn!(
         port = np.port,
         max_hz = np.max_hz,
@@ -127,9 +128,7 @@ async fn serve(args: Args, params: robotd_params::Params) -> std::process::ExitC
     });
     let mut buf = [0u8; 512];
     let mut housekeeping = Instant::now() + pad_map::BINDINGS_POLL;
-    let mut config_at = std::fs::metadata(&args.config)
-        .ok()
-        .and_then(|m| m.modified().ok());
+    let mut config_at = robotd_params::edit::pad_stamp(&args.config);
     let mut accepted = 0u32;
     let mut stale = 0u32;
     let mut malformed = 0u32;
@@ -143,13 +142,11 @@ async fn serve(args: Args, params: robotd_params::Params) -> std::process::ExitC
         let now = Instant::now();
         if now >= housekeeping {
             housekeeping = now + pad_map::BINDINGS_POLL;
-            let stamp = std::fs::metadata(&args.config)
-                .ok()
-                .and_then(|m| m.modified().ok());
+            let stamp = robotd_params::edit::pad_stamp(&args.config);
             if stamp != config_at {
                 config_at = stamp;
-                if let Ok(p) = robotd_params::Params::load(&args.config, false) {
-                    mapper.bindings = p.pad;
+                if let Ok(p) = robotd_params::edit::pad_bindings(&args.config) {
+                    mapper.bindings = p;
                     tracing::warn!("button bindings reloaded");
                 }
             }

@@ -1,3 +1,4 @@
+import {PadBindings} from './pad-bindings.js';
 import {PadControls} from './webpad-controls.js';
 import {ControlSocket} from './control-socket.js';
 import {showFeedback} from './feedback.js';
@@ -13,7 +14,7 @@ export class ControlPanel {
     this.disabled=true;this.armed=false;this.epoch=0;this.real=false;this.s=null;this.options={};this.frames=[];this.sending=false;
     this.feedback=root.querySelector('#control-feedback');this.pad=new PadControls(this);this.retry=0;this.linkEpoch=0;this.sessionUsed=false;
     window.__boboSyncVoiceLatch=active=>this.pad.syncVoiceLatch(active);
-    this.socket=new ControlSocket(cfg.control_token,message=>{this.suspend();this.connected=false;this.retry=Date.now()+1500;if(!this.servicePaused())showFeedback(this.feedback,message,'error');},status=>{this.state={...this.state,...status};this.real=!!status.real_connected;if(this.real||status.available===false)this.suspend();this.paint();});
+    this.socket=new ControlSocket(cfg.control_token,message=>{this.suspend();this.connected=false;this.retry=Date.now()+1500;if(!this.servicePaused())showFeedback(this.feedback,message,'error');},status=>{this.state={...this.state,...status};this.real=!!status.real_connected;if((this.real&&!this.roam)||status.available===false)this.suspend();this.paint();});
     this.volumeDirty=false;this.volumeBusy=false;this.mouthDirty=false;
     const volume=root.querySelector('#control-volume'),mouth=root.querySelector('#control-mouth');
     this.voiceVolume=document.getElementById('bobo-volume');
@@ -31,6 +32,21 @@ export class ControlPanel {
     mouth.addEventListener('input',()=>{this.mouthDirty=true;root.querySelector('#control-mouth-value').textContent=Number(mouth.value).toFixed(0)+'%';});
     mouth.addEventListener('change',()=>this.applyPadSettings());
     for(const button of root.querySelectorAll('[data-head-amplitude]'))button.onclick=()=>{this.headRad=Number(button.dataset.headAmplitude);this.mouthDirty=true;this.applyPadSettings();};
+    this.roamButton=root.querySelector('#roam-toggle');
+    this.roamPhase=root.querySelector('#roam-phase');
+    this.roam=null;
+    this.roamButton.onclick=()=>{
+      if(this.roam){this.stopRoam();return;}
+      const reason=this.roamBlock();
+      if(reason){this.roamPhase.textContent=reason;showFeedback(this.feedback,reason,'warning');return;}
+      this.roamResult='';
+      this.roam={pending:false};
+      this.roamPhase.textContent='正在检查…';
+      this.paint();
+      void this.roamPulse('start');
+    };
+    window.addEventListener('keydown',e=>{if(e.key==='Escape')this.stopRoam();});
+    this.mapping=new PadBindings(this,skillReady);
     this.timer=setInterval(()=>this.tick(),100);
     for(const event of ['blur','pagehide'])window.addEventListener(event,()=>this.suspend());
     window.addEventListener('pagehide',()=>this.socket.close());
@@ -39,7 +55,8 @@ export class ControlPanel {
   async post(command){
     const epoch=this.epoch,queuedAt=performance.now();
     const run=async()=>{
-      if(command.action==='webpad_state'&&(!this.armed||epoch!==this.epoch))return {accepted:true,cancelled:true};
+      const active=command.frame?.mapping|| (command.frame?.roam?this.roam:this.armed);
+      if(command.action==='webpad_state'&&(!active||epoch!==this.epoch))return {accepted:true,cancelled:true};
       if(command.action==='webpad_state'&&performance.now()-queuedAt>400)throw Error('输入已过期，已暂停网页动作');
       const payload={...command,client:this.client,seq:++this.seq};let result;
       if(['webpad_state','webpad_close'].includes(command.action)){
@@ -72,11 +89,46 @@ export class ControlPanel {
   }
   async connect(){
     if(this.connecting||Date.now()<this.retry||this.servicePaused())return;this.connecting=true;const linkEpoch=this.linkEpoch;
-    try{if(this.sessionUsed){this.client=crypto.randomUUID().replaceAll('-','');this.seq=0;this.sessionUsed=false;}if(!(this.s?.control?.connected===true&&this.s?.control?.webpad?.available===true))await this.post({action:'connect'});if(linkEpoch!==this.linkEpoch||this.servicePaused())return;await this.socket.open();this.sessionUsed=true;if(linkEpoch!==this.linkEpoch||this.servicePaused())return;this.connected=true;this.localPadError=false;showFeedback(this.feedback,'手柄长连接已就绪 · Start 回 HOME；启用策略后 RB 右脚踢球','completed');}
+    try{if(this.sessionUsed){this.client=crypto.randomUUID().replaceAll('-','');this.seq=0;this.sessionUsed=false;}if(!(this.s?.control?.connected===true&&this.s?.control?.webpad?.available===true))await this.post({action:'connect'});if(linkEpoch!==this.linkEpoch||this.servicePaused())return;await this.socket.open();this.sessionUsed=true;if(linkEpoch!==this.linkEpoch||this.servicePaused())return;this.connected=true;this.localPadError=false;showFeedback(this.feedback,'手柄已就绪 · Start 回 HOME，按键映射可在手柄下方查看','completed');}
     catch(e){this.retry=Date.now()+5000;if(linkEpoch===this.linkEpoch&&!this.servicePaused()&&!this.recoveringLink())showFeedback(this.feedback,e.message,'error');}
     finally{this.connecting=false;this.paint();}
   }
+  roamBlock(){
+    const b=this.s?.bus,n=b?.native;
+    if(this.options.offline||this.options.replay)return '离线或回放模式无法溜达';
+    if(!this.connected||this.linkBlocked||this.servicePaused())return '请连接鸭子并切换到运行模式，等待运动服务就绪';
+    if(!this.s?.service_sample_fresh)return '实时反馈已中断，请检查连接';
+    if(!b?.homed)return '请先按 Start 回 HOME';
+    if(!b.policy_enabled)return '请站稳后再按 Start 启用行走策略';
+    if(b.torque_off_pending||!n?.torque_state_confirmed)return '等待舵机上力确认';
+    if(!n.imu_ready)return '等待 IMU 就绪';
+    if(this.armed||this.sending||this.pad.active())return '请松开按键并将摇杆回中';
+    return '';
+  }
+  roamReady(){return !this.roamBlock();}
+  async roamPulse(op){
+    const run=this.roam;
+    if(!run||run.pending)return;
+    run.pending=true;
+    try{
+      const reply=await this.post({action:'webpad_state',frame:{roam:op}});
+      if(this.roam!==run)return;
+      if(!reply.roam_phase)throw Error('请更新中控和 robotd');
+      this.roamPhase.textContent=reply.roam_phase;
+    }catch(e){
+      if(this.roam===run)this.stopRoam(e.message);
+    }finally{run.pending=false;}
+  }
+  stopRoam(reason='已停止'){
+    if(!this.roam)return;
+    this.roam=null;
+    this.roamResult=reason;
+    this.roamPhase.textContent=reason;
+    if(this.connected)this.post({action:'webpad_close'}).catch(()=>{});
+    this.paint();
+  }
   change(arm=true){
+    this.stopRoam('手柄已接管');
     // R3/Guide latch must still send while other pad inputs are disabled.
     const voiceEdge=[...this.pad.buttons].some(b=>b==='rs'||b==='guide');
     if(this.disabled&&!voiceEdge)return;if(arm)this.armed=true;if(!this.armed)return;
@@ -93,11 +145,17 @@ export class ControlPanel {
     finally{this.sending=false;}
   }
   tick(){
+    if(this.roam){
+      if(document.hidden||!this.roamButton.getClientRects().length||!this.roamReady())this.stopRoam(this.roamBlock()||'已退出自由溜达');
+      else void this.roamPulse('pulse');
+      return;
+    }
     if(document.hidden||this.options.replay||this.options.offline||this.servicePaused())return;
     if(!this.connected){if(supportsFeature(this.s?.bus,'webpad'))this.connect();return;}
     if(this.armed&&!this.disabled&&!this.sending&&!this.frames.length)this.change(false);
   }
   suspend(){
+    this.stopRoam('已退出自由溜达');
     const active=this.armed;this.armed=false;this.epoch++;this.frames=[];this.pad.reset();
     if(active&&this.connected)this.post({action:'webpad_close'}).catch(()=>{});
   }
@@ -124,14 +182,21 @@ export class ControlPanel {
       if((this.localPadError||this.recovering&&this.connected)&&this.feedback.textContent===this.linkMessage)this.linkFeedback('手柄本地接口已恢复，无需刷新页面','completed');
       this.localPadError=false;if(this.connected)this.recovering=false;
     }
-    if(this.real||options.replay||options.offline||maintenance)this.suspend();this.paint();
+    if((this.real&&!this.roam)||options.replay||options.offline||maintenance)this.suspend();this.paint();
   }
   paint(){
     this.real=!!(this.state?.event_authoritative?this.state.real_connected:this.s?.control?.webpad?.real_connected??this.state?.real_connected);
     const bus=this.s?.bus||{},loaded=bus.policy_enabled?bus.active_model??bus.loaded_models?.walk:bus.loaded_models?.walk;
     const profile=jointExecutionProfile(loaded),joint=!!profile;
     const uniformApplied=joint&&bus.policy_enabled&&bus.scale_use==='joint_uniform'&&Number.isFinite(bus.active_action_scale);
-    this.disabled=!this.connected||this.real||!this.cfg.service_enabled||!supportsFeature(bus,'webpad')||bus.mode!=='motion'||bus.phase!=='control'||this.state?.available===false||this.servicePaused()||this.options.replay||this.options.offline;
+    this.linkBlocked=!this.connected||!this.cfg.service_enabled||!supportsFeature(bus,'webpad')||bus.mode!=='motion'||bus.phase!=='control'||this.state?.available===false||this.servicePaused()||this.options.replay||this.options.offline;
+    this.disabled=this.linkBlocked||this.real;
+    const reason=this.roamBlock();
+    this.roamButton.disabled=false;
+    this.roamButton.setAttribute('aria-disabled',String(!this.roam&&!!reason));
+    this.roamButton.textContent=this.roam?'停止溜达':'开启自由溜达';
+    this.roamButton.setAttribute('aria-pressed',String(!!this.roam));
+    if(!this.roam)this.roamPhase.textContent=reason||this.roamResult||'就绪 · 操作手柄即停止';
     const audio=this.audio||this.s?.control?.audio,volume=this.root.querySelector('#control-volume');
     if(!this.volumeDirty&&Number.isInteger(audio?.volume)){volume.value=audio.volume;this.root.querySelector('#control-volume-value').textContent=audio.volume+'%';}
     if(!Number.isInteger(audio?.volume))this.root.querySelector('#control-volume-value').textContent='—';
@@ -151,8 +216,7 @@ export class ControlPanel {
     for(const button of this.root.querySelectorAll('[data-head-amplitude]')){button.disabled=settingsDisabled;const selected=Number(button.dataset.headAmplitude)===(this.headRad??settings?.head_rad);button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));}
     this.root.querySelector('#control-audio-status').textContent=Number.isInteger(audio?.volume)?'嘴巴限制与头部幅度对网页、真实手柄共同生效；运行中更新，不卸力。':'音量等待配置 · 幅度保存到 Zero，重启后保留。';
     this.root.querySelector('[data-button="start"] small').textContent=bus.policy_enabled?'关闭策略 / 回 HOME':!bus.homed||bus.home_start_guard?.ready!==true?'回 HOME':'启用策略 / 保持';
-    for(const button of this.root.querySelectorAll('[data-requires-slot]')){const slot=button.dataset.requiresSlot,available=skillReady(this.s,slot);button.dataset.unavailable=String(!available);button.title=slot==='kick_right'?(available?'RB：右脚踢球；HOME 后启用策略，按一次执行':'先回 HOME 并启用保持，等待右脚踢球就绪'):slot==='roulade'?(available?'X：前滚翻 / Roulade；基准 1.00，按住连续翻滚':'先回 HOME 并启用保持，等待前滚翻就绪'):(available?'A：地面捡取 / Ground pick；策略启用后按一次':'先回 HOME 并启用保持，等待捡物动作就绪');}
-    const sit=this.root.querySelector('[data-dpad="dy:1"]');if(sit){sit.dataset.unavailable=String(!skillReady(this.s,'sitstand'));sit.title=sit.dataset.unavailable==='true'?'先回 HOME 并启用保持，等待起坐模型就绪':'方向键下：起坐';}
+    this.mapping.paint();
     this.pad.paint();this.root.querySelector('#control-status').textContent=this.servicePaused()?'服务操作中':this.real?'真实手柄已接管':this.disabled?'等待运动服务':this.armed?'网页手柄输入中':'网页手柄就绪';
     const guard=bus.home_start_guard;
     const homeDetail=guard&&Number.isFinite(guard.max_joint_error_deg)&&Number.isFinite(guard.tilt_deg)?`；关节最大偏差 ${guard.max_joint_error_deg.toFixed(1)}°，机身倾角 ${guard.tilt_deg.toFixed(1)}°`:'';

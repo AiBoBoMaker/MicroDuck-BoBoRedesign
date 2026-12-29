@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local hardware console with explicit manual controls for frozen Microduck 590b986."""
 import argparse
+import skill_client
 import csv
 import hashlib
 import io
@@ -139,11 +140,12 @@ def handler_for(store, config, controller=None, service_controller=None, connect
                 if etag:self.send_header('ETag',etag)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 singer = self.path.split("?", 1)[0] == "/singer/index.html"
-                self.send_header("X-Frame-Options", "SAMEORIGIN" if singer else "DENY")
+                framed = singer or self.path.split("?",1)[0] == "/skills/index.html"
+                self.send_header("X-Frame-Options", "SAMEORIGIN" if framed else "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Cross-Origin-Resource-Policy", "same-origin")
                 wasm = " 'wasm-unsafe-eval'" if singer else ""
-                ancestors = "'self'" if singer else "'none'"
+                ancestors = "'self'" if framed else "'none'"
                 self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'{wasm}; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https://duck.bobomaker.com; media-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors {ancestors}")
                 if attachment:
                     self.send_header("Content-Disposition", 'attachment; filename="' + attachment + '"')
@@ -156,7 +158,7 @@ def handler_for(store, config, controller=None, service_controller=None, connect
 
         def do_POST(self):
             scanning = self.path == "/api/lan-scan"
-            endpoint = workspace if self.path == "/api/maintenance" else connection if self.path == "/api/connection" else store if self.path == "/api/inspection" and config.get("service_enabled") else service_controller if self.path in ("/api/service", "/api/service/connection", "/api/service/models", "/api/service/firmware", "/api/service/firmware/upload", "/api/service/diagnostic") else controller if self.path == "/api/control" else None
+            endpoint = workspace if self.path == "/api/maintenance" else connection if self.path == "/api/connection" else store if self.path == "/api/inspection" and config.get("service_enabled") else service_controller if self.path in ("/api/skills", "/api/service", "/api/service/connection", "/api/service/models", "/api/service/firmware", "/api/service/firmware/upload", "/api/service/diagnostic") else controller if self.path == "/api/control" else None
             if endpoint is None and not scanning:
                 return self.reply({"error": "当前模式不提供此控制接口"}, 405)
             host = self.headers.get("Host", "")
@@ -191,9 +193,10 @@ def handler_for(store, config, controller=None, service_controller=None, connect
             try:
                 if scanning:
                     return self.reply(lan_scan.handle(payload))
-                if connection and not connection.active and self.path in ('/api/control', '/api/service', '/api/service/models', '/api/service/connection', '/api/service/diagnostic', '/api/maintenance'):
+                if connection and not connection.active and self.path in ('/api/skills','/api/control', '/api/service', '/api/service/models', '/api/service/connection', '/api/service/diagnostic', '/api/maintenance'):
                     if self.path != '/api/service' or payload.get('command', {}).get('action') != 'forget-sudo-password':
                         return self.reply({'error':'SSH 尚未连接，请在摄像头上方连接 Zero'}, 503)
+                if self.path == "/api/skills": return self.reply(skill_client.handle(service_controller,payload))
                 if self.path == "/api/service/models": return self.reply(service_controller.models())
                 if self.path == "/api/service/diagnostic": return self.reply(service_controller.diagnose(payload))
                 if self.path == "/api/service/connection": return self.reply(service_controller.connection())
@@ -218,6 +221,16 @@ def handler_for(store, config, controller=None, service_controller=None, connect
             if origin and origin != "http://" + self.headers.get("Host", ""):
                 return self.reply({"error": "禁止跨站读取"}, 403)
             path = unquote(urlparse(self.path).path)
+            if path == '/api/skill-store':
+                try:return self.reply(skill_client.catalog())
+                except (OSError,ValueError) as e:return self.reply({'error':str(e),'url':skill_client.URL},503)
+            media=re.fullmatch(r'/api/skill-media/([0-9a-f]{64}\.(jpg|png|webp|gif))',path)
+            if media:
+                try:
+                    data=skill_client.fetch('/media/'+media[1],8*1024*1024)
+                    if hashlib.sha256(data).hexdigest()!=media[1][:64]:raise ValueError()
+                    return self.reply(data,mime='image/'+('jpeg' if media[2]=='jpg' else media[2]),cache='private,max-age=86400')
+                except (OSError,ValueError):return self.reply({'error':'预览不可用'},404)
             if path == '/api/maintenance/imu/events':
                 from maintenance_events import serve_imu_events
                 return serve_imu_events(self, config, workspace)
